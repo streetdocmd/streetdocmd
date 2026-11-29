@@ -9,6 +9,7 @@ import { formatNaira } from "@/lib/shared";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import EmptyState from "@/components/ui/EmptyState";
+import { revenueSince } from "@/lib/revenue";
 import LiveRefresh from "@/components/ui/LiveRefresh";
 
 export const dynamic = "force-dynamic";
@@ -17,14 +18,15 @@ const FACILITY_ICON: Record<string, LucideIcon> = { lab: FlaskConical, pharmacy:
 
 async function getData() {
   const supabase = createAdminSupabase();
-  const today = new Date().toISOString().split("T")[0];
+  const lagos = new Date(Date.now() + 3600_000);
 
   const [completed, awaitingDispatch, verified, patients, revenue, providerQueue, facilityQueue, recentBookings] = await Promise.all([
     supabase.from("bookings").select("id", { count: "exact", head: true }).eq("status", "completed"),
     supabase.from("bookings").select("id", { count: "exact", head: true }).eq("status", "paid"),
     supabase.from("providers").select("id", { count: "exact", head: true }).eq("verification_status", "verified"),
     supabase.from("users").select("id", { count: "exact", head: true }).eq("role", "patient"),
-    supabase.from("payments").select("amount").eq("status", "successful").gte("created_at", `${today}T00:00:00`),
+    // Today in Lagos time (UTC+1)
+    revenueSince(supabase, new Date(Date.UTC(lagos.getUTCFullYear(), lagos.getUTCMonth(), lagos.getUTCDate()) - 3600_000).toISOString()),
     supabase
       .from("providers")
       .select("id, name, specialty, profession, verification_status, created_at", { count: "exact" })
@@ -50,7 +52,7 @@ async function getData() {
       awaitingDispatch: awaitingDispatch.count ?? 0,
       verifiedProviders: verified.count ?? 0,
       totalPatients: patients.count ?? 0,
-      todayRevenue: (revenue.data ?? []).reduce((s, p) => s + Number(p.amount ?? 0), 0),
+      todayRevenue: revenue.gmv,
     },
     providerQueue: providerQueue.data ?? [],
     providerQueueCount: providerQueue.count ?? 0,
@@ -80,7 +82,7 @@ export default async function DashboardPage() {
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard label="Today's revenue"    value={formatNaira(stats.todayRevenue)}           sub="Successful payments today" icon={Wallet} />
+        <StatCard label="Today's revenue"    value={formatNaira(stats.todayRevenue)}           sub="Paid by patients today" icon={Wallet} />
         <StatCard label="Registered patients" value={stats.totalPatients.toLocaleString()}     sub="Patient accounts"          icon={Users} />
         <StatCard label="Verified providers" value={stats.verifiedProviders.toLocaleString()} sub="Badge issued, can take visits" icon={BadgeCheck} />
         <StatCard label="Completed visits"   value={stats.completedVisits.toLocaleString()}   sub="All time"                  icon={CircleCheck} />

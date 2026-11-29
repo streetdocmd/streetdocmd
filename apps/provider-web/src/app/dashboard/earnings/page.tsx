@@ -6,9 +6,9 @@ import WithdrawForm from "./WithdrawForm";
 
 const WITHDRAWAL: Record<string, [string, PillTone]> = {
   pending: ["Requested", "idle"],
-  approved: ["Approved", "info"],
+  approved: ["On its way", "info"], // sent through Paystack, waiting for the bank
   processed: ["Paid", "ok"],
-  failed: ["Failed", "bad"],
+  failed: ["Failed, back in wallet", "bad"],
 };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ACTIVE = ["accepted", "en_route", "arrived", "in_progress"];

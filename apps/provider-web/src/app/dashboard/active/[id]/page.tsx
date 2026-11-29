@@ -7,6 +7,7 @@ import { ChevronRight, Lock } from "lucide-react";
 import { Avatar, Card, TopBar, cx, focusRing } from "@/components/ds";
 import ActiveBookingClient from "./ActiveBookingClient";
 import LocationBroadcaster from "@/components/LocationBroadcaster";
+import { bookedByLine, familyMemberFor } from "@/lib/visit-patient";
 
 const ProviderMap = dynamic(() => import("@/components/ProviderMap"), { ssr: false });
 
@@ -35,9 +36,8 @@ export default async function ActiveBookingPage({ params }: { params: { id: stri
 
   // Booked for a family member: that's who is seen and called; the account holder booked it
   const holder = booking.patient as any;
-  const { data: member } = (booking as any).family_member_id
-    ? await admin.from("family_members").select("*").eq("id", (booking as any).family_member_id).maybeSingle()
-    : { data: null };
+  const member = await familyMemberFor(admin, (booking as any).family_member_id);
+  const bookedBy = bookedByLine(holder?.name, member);
   const patient = member
     ? { name: member.name, dob: member.dob, allergies: member.allergies ?? [], phone: member.phone || holder?.phone }
     : holder;
@@ -65,6 +65,7 @@ export default async function ActiveBookingPage({ params }: { params: { id: stri
         providerId={provider.id}
         profession={provider.profession}
         directionsUrl={directionsUrl}
+        seenFor={member ? { name: member.name, bookedBy: holder?.name ?? "the account holder", bookedByPhone: holder?.phone ?? null } : null}
       />
 
       {/* Patient */}
@@ -73,9 +74,9 @@ export default async function ActiveBookingPage({ params }: { params: { id: stri
         <div className="min-w-0 flex-1">
           <b className="block text-ds-md text-ink">{patient?.name ?? "Patient"}</b>
           <span className="text-ds-sm text-muted">{[age != null ? `${age} years` : null, serviceLabel].filter(Boolean).join(" · ")}</span>
-          {member && (
-            <span className="mt-0.5 block text-ds-xs text-muted">
-              {member.relationship ? `${member.relationship} of ` : "Booked by "}{holder?.name ?? "the account holder"}{holder?.phone ? ` · ${holder.phone}` : ""}
+          {bookedBy && (
+            <span className="mt-1 inline-block rounded-[10px] bg-surface px-2.5 py-[5px] text-ds-xs font-bold text-navy">
+              {bookedBy}{holder?.phone ? ` · ${holder.phone}` : ""}
             </span>
           )}
           <div className="mt-1.5 flex flex-wrap gap-1.5">

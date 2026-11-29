@@ -48,6 +48,7 @@ export default function ProviderBookingCard({
           </div>
           <p className="text-sm text-muted mt-0.5 truncate">
             {booking.patients?.name ?? "Patient"} · {booking.patient_address}
+            {booking.patients?.booked_by && <span className="block font-bold text-teal-deep">{booking.patients.booked_by}</span>}
           </p>
           <div className="flex items-center gap-4 mt-1">
             <span className="text-teal-deep font-bold text-sm">{formatNaira(booking.net_payout)}</span>

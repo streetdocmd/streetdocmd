@@ -24,6 +24,7 @@ export default function PreferredProviderClient({ retargetBookingId, initialCode
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const [error, setError] = useState("");
   const [familyMemberId, setFamilyMemberId] = useState<string | null>(null);
+  const [whoPending, setWhoPending] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [address, setAddress] = useState("");
   const [booking, setBooking] = useState(false);
@@ -63,6 +64,7 @@ export default function PreferredProviderClient({ retargetBookingId, initialCode
 
   async function confirmNewBooking() {
     if (!provider || !coords || !scheduleReady) return;
+    if (whoPending) { setError(whoPending); return; }
     setBooking(true);
     setError("");
     try {
@@ -137,7 +139,7 @@ export default function PreferredProviderClient({ retargetBookingId, initialCode
             </button>
           ) : (
             <>
-              <FamilyMemberPicker onChange={setFamilyMemberId} />
+              <FamilyMemberPicker onChange={setFamilyMemberId} onPendingChange={setWhoPending} />
               <SchedulePicker onChange={(v, ready) => { setScheduledAt(v); setScheduleReady(ready); }} />
 
               <LocationPicker

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { createServerSupabase } from "@/lib/supabase-server";
+import { createServerSupabase, createAdminSupabase } from "@/lib/supabase-server";
+import { familyMembersByIds } from "@/lib/visit-patient";
 import { SERVICE_LABELS } from "@streetdocmd/shared";
 import { Card } from "@/components/ds";
 import { hoursSummary, weeklyHoursOf } from "@/lib/hours";
@@ -25,7 +26,7 @@ export default async function CalendarPage() {
   const [{ data: bookings }, timeOffRes] = await Promise.all([
     supabase
       .from("bookings")
-      .select("id, service_type, status, patient_address, scheduled_at, accepted_at, patients:users!patient_id(name)")
+      .select("id, service_type, status, patient_address, scheduled_at, accepted_at, family_member_id, patients:users!patient_id(name)")
       .eq("provider_id", provider.id)
       .in("status", ACTIVE_STATUSES)
       .order("scheduled_at", { ascending: true, nullsFirst: false }),
@@ -36,6 +37,8 @@ export default async function CalendarPage() {
       .gte("day", new Date(Date.now() - 31 * 86_400_000).toISOString().slice(0, 10)),
   ]);
 
+  const members = await familyMembersByIds(createAdminSupabase(), ((bookings ?? []) as any[]).map(b => b.family_member_id));
+
   // A visit occupies the day it was scheduled for, or the day an ASAP visit was accepted
   const visits: CalendarVisit[] = ((bookings ?? []) as any[])
     .filter(b => b.scheduled_at ?? b.accepted_at)
@@ -43,7 +46,9 @@ export default async function CalendarPage() {
       id: b.id,
       at: b.scheduled_at ?? b.accepted_at,
       service: sentence((SERVICE_LABELS as Record<string, string>)[b.service_type] ?? b.service_type),
-      patient: b.patients?.name ?? "Patient",
+      // Booked for a family member: "Bola Bamiduro (booked by Adedotun Bamiduro)"
+      patient: (m => m ? `${m.name} (booked by ${b.patients?.name ?? "the account holder"})` : b.patients?.name ?? "Patient")(
+        b.family_member_id ? members.get(b.family_member_id) : null),
       area: area(b.patient_address),
       asap: !b.scheduled_at,
     }));

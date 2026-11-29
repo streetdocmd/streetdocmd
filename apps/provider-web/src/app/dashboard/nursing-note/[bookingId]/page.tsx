@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { createServerSupabase } from "@/lib/supabase-server";
+import { createServerSupabase, createAdminSupabase } from "@/lib/supabase-server";
+import { Notice } from "@/components/ds";
+import { bookedByLine, familyMemberFor, seenPatient } from "@/lib/visit-patient";
 import NursingEncounterClient from "./NursingEncounterClient";
 import NursingEncounterView from "./NursingEncounterView";
 
@@ -20,12 +22,18 @@ export default async function NursingNotePage({ params }: { params: { bookingId:
 
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, service_type, status, patient_id, patient:users!patient_id(id, name, dob, gender, blood_group, known_conditions, current_medications, allergies)")
+    .select("id, service_type, status, patient_id, family_member_id, patient:users!patient_id(id, name, dob, gender, blood_group, known_conditions, current_medications, allergies)")
     .eq("id", params.bookingId)
     .eq("provider_id", provider.id)
     .single();
 
   if (!booking) redirect("/dashboard");
+
+  // Booked for a family member: the notes are about them, so show their own
+  // details (never the account holder's) and say who booked
+  const member = await familyMemberFor(createAdminSupabase(), (booking as any).family_member_id);
+  const bookedBy = bookedByLine((booking.patient as any)?.name, member);
+  (booking as any).patient = seenPatient(booking.patient as any, member);
 
   // Look up ANY existing encounter for this booking, regardless of status —
   // not just 'draft'. Filtering to status='draft' alone meant a submitted
@@ -40,7 +48,16 @@ export default async function NursingNotePage({ params }: { params: { bookingId:
     .maybeSingle();
 
   if (existingEncounter?.status === "submitted") {
-    return <NursingEncounterView encounter={existingEncounter} patient={booking.patient as any} />;
+    return (
+      <>
+      {bookedBy && (
+        <Notice tone="info" className="mx-auto mb-3 max-w-3xl" title={`This visit is for ${(booking as any).patient?.name}`}>
+          {bookedBy}. Everything you record here goes on {(booking as any).patient?.name}&apos;s record.
+        </Notice>
+      )}
+      <NursingEncounterView encounter={existingEncounter} patient={booking.patient as any} />
+      </>
+    );
   }
 
   let encounterId = existingEncounter?.id;
@@ -56,6 +73,12 @@ export default async function NursingNotePage({ params }: { params: { bookingId:
   if (!encounterId) redirect("/dashboard");
 
   return (
+    <>
+      {bookedBy && (
+        <Notice tone="info" className="mx-auto mb-3 max-w-3xl" title={`This visit is for ${(booking as any).patient?.name}`}>
+          {bookedBy}. Everything you record here goes on {(booking as any).patient?.name}&apos;s record.
+        </Notice>
+      )}
     <NursingEncounterClient
       encounterId={encounterId}
       draft={existingEncounter}
@@ -63,5 +86,6 @@ export default async function NursingNotePage({ params }: { params: { bookingId:
       provider={provider as any}
       patient={booking.patient as any}
     />
+    </>
   );
 }

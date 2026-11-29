@@ -33,6 +33,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Malformed payload" }, { status: 400 });
     }
 
+    // Provider payouts (api/withdrawals/[id]/approve): the transfer reference
+    // is the withdrawal id. A failed or reversed transfer returns the amount
+    // to the wallet automatically (migration 081).
+    if (["transfer.success", "transfer.failed", "transfer.reversed"].includes(event.event)) {
+      await settleTransfer(createAdminSupabase(), event.event, event.data ?? {});
+      return NextResponse.json({ received: true });
+    }
+
     if (event.event !== "charge.success") return NextResponse.json({ received: true });
 
     const { amount, metadata } = event.data as { amount: number; metadata?: Record<string, unknown> };
@@ -56,6 +64,29 @@ export async function POST(req: NextRequest) {
     console.error("[payments/webhook] unhandled error", err);
     return NextResponse.json({ error: "Internal error processing webhook" }, { status: 500 });
   }
+}
+
+async function settleTransfer(admin: ReturnType<typeof createAdminSupabase>, kind: string, data: any) {
+  const reference = String(data.reference ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(reference)) return; // not one of our payouts
+  const { data: w } = await admin.from("withdrawals").select("id, status, amount").eq("id", reference).maybeSingle();
+  if (!w) return;
+  if (Math.round(Number(w.amount) * 100) !== Number(data.amount)) {
+    console.warn(`[payments/webhook] transfer amount mismatch for withdrawal ${w.id}: ${data.amount} kobo`);
+    return;
+  }
+  if (kind === "transfer.success") {
+    if (w.status !== "approved") return; // already settled
+    await admin.from("withdrawals")
+      .update({ status: "processed", processed_at: new Date().toISOString(), paystack_transfer_code: data.transfer_code ?? null })
+      .eq("id", w.id).eq("status", "approved");
+    return;
+  }
+  // failed, or reversed (a reversal can follow a success)
+  if (w.status !== "approved" && w.status !== "processed") return;
+  await admin.from("withdrawals")
+    .update({ status: "failed", failure_reason: data.reason ?? (kind === "transfer.reversed" ? "Reversed by the bank" : "Transfer failed") })
+    .eq("id", w.id);
 }
 
 async function confirmBooking(admin: ReturnType<typeof createAdminSupabase>, bookingId: string, paidNaira: number) {

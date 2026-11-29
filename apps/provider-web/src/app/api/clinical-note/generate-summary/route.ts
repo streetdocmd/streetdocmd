@@ -64,7 +64,11 @@ export async function POST(req: NextRequest) {
   const { data: diagnoses } = await admin.from("clinical_note_diagnoses").select("*").eq("clinical_note_id", noteId).order("diagnosis_type");
   const { data: prescriptions } = await admin.from("prescriptions").select("id, drugs").eq("booking_id", note.booking_id);
   const { data: investigationOrders } = await admin.from("investigation_orders").select("tests, status").eq("booking_id", note.booking_id);
-  const { data: patientRow } = await admin.from("users").select("name").eq("id", note.patient_id).single();
+  // The summary names the person seen: the family member when the visit was booked for one
+  const { data: visitFor } = await admin.from("bookings").select("family_member_id").eq("id", note.booking_id).maybeSingle();
+  const { data: patientRow } = (visitFor as any)?.family_member_id
+    ? await admin.from("family_members").select("name").eq("id", (visitFor as any).family_member_id).single()
+    : await admin.from("users").select("name").eq("id", note.patient_id).single();
 
   const complaints = note.presenting_complaints as any[];
   const reasonForVisit = complaints?.[0]?.description ?? "Home visit";

@@ -9,6 +9,7 @@ import EmptyState from "@/components/EmptyState";
 import { SERVICE_LABELS, BOOKING_STATUS_LABELS, formatNaira } from "@streetdocmd/shared";
 import ProviderBookingCard from "./ProviderBookingCard";
 import LiveRefresh from "@/components/LiveRefresh";
+import { bookedByLine, familyMembersByIds } from "@/lib/visit-patient";
 
 const ACTIVE = ["accepted", "en_route", "arrived", "in_progress"];
 const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s);
@@ -22,11 +23,16 @@ export default async function BookingsPage() {
 
   const { data: bookings } = await supabase
     .from("bookings")
-    .select("id, service_type, status, patient_address, net_payout, scheduled_at, completed_at, created_at, patients:users!patient_id(name)")
+    .select("id, service_type, status, patient_address, net_payout, scheduled_at, completed_at, created_at, family_member_id, patients:users!patient_id(name)")
     .eq("provider_id", provider.id)
     .order("created_at", { ascending: false });
 
-  const list = bookings ?? [];
+  // Booked for a family member: show them, and who booked
+  const members = await familyMembersByIds(createAdminSupabase(), (bookings ?? []).map((b: any) => b.family_member_id));
+  const list = (bookings ?? []).map((b: any) => {
+    const m = b.family_member_id ? members.get(b.family_member_id) ?? null : null;
+    return m ? { ...b, patients: { name: m.name, booked_by: bookedByLine(b.patients?.name, m) } } : b;
+  });
   const bookingIds = list.map((b: any) => b.id);
 
   let visitsMap: Record<string, any> = {};
@@ -132,6 +138,7 @@ export default async function BookingsPage() {
                     <div className="min-w-0 flex-1">
                       <b className="block text-ds-sm text-ink">{sentence((SERVICE_LABELS as Record<string, string>)[b.service_type] ?? "")}</b>
                       <small className="block truncate text-ds-xs text-muted">{b.patients?.name ?? "Patient"} · {b.patient_address}</small>
+                      {b.patients?.booked_by && <small className="block truncate text-ds-xs font-bold text-teal-deep">{b.patients.booked_by}</small>}
                     </div>
                     <Pill tone="ok">Accepted</Pill>
                   </div>

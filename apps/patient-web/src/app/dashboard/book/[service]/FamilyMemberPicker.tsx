@@ -8,8 +8,15 @@ type FamilyMember = { id: string; name: string; relationship: string; phone?: st
 
 export default function FamilyMemberPicker({
   onChange,
+  onPendingChange,
 }: {
   onChange: (familyMemberId: string | null) => void;
+  /**
+   * Why booking can't go ahead yet, or null. Set while "Someone else" is
+   * open but not saved: booking then would quietly book it for "Me", and the
+   * provider would see the wrong patient.
+   */
+  onPendingChange?: (reason: string | null) => void;
 }) {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -51,6 +58,13 @@ export default function FamilyMemberPicker({
     setMissingPhone("");
   }
   const current = members.find(m => m.id === selected);
+
+  const pending = adding
+    ? `Tap Save to add ${name.trim() || "the person you're booking for"}, or choose Me if the visit is for you.`
+    : current && !current.phone
+      ? `Save ${current.name}'s phone number before you book.`
+      : null;
+  useEffect(() => { onPendingChange?.(pending); }, [pending, onPendingChange]);
 
   async function addMember(e: React.FormEvent) {
     e.preventDefault();

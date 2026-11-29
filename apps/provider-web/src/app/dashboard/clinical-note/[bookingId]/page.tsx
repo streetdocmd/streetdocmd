@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { createServerSupabase } from "@/lib/supabase-server";
+import { createServerSupabase, createAdminSupabase } from "@/lib/supabase-server";
+import { Notice } from "@/components/ds";
+import { bookedByLine, familyMemberFor, seenPatient } from "@/lib/visit-patient";
 import ClinicalNoteClient from "./ClinicalNoteClient";
 import ClinicalNoteView from "./ClinicalNoteView";
 
@@ -18,12 +20,18 @@ export default async function ClinicalNotePage({ params }: { params: { bookingId
 
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, service_type, status, patient_id, patient:users!patient_id(id, name, dob, gender, blood_group, known_conditions, current_medications, allergies, share_medical_records)")
+    .select("id, service_type, status, patient_id, family_member_id, patient:users!patient_id(id, name, dob, gender, blood_group, known_conditions, current_medications, allergies, share_medical_records)")
     .eq("id", params.bookingId)
     .eq("provider_id", provider.id)
     .single();
 
   if (!booking) redirect("/dashboard");
+
+  // Booked for a family member: the notes are about them, so show their own
+  // details (never the account holder's) and say who booked
+  const member = await familyMemberFor(createAdminSupabase(), (booking as any).family_member_id);
+  const bookedBy = bookedByLine((booking.patient as any)?.name, member);
+  (booking as any).patient = seenPatient(booking.patient as any, member);
 
   // Look up ANY existing note for this booking, regardless of status — not
   // just 'draft'. Filtering to status='draft' alone meant a submitted note
@@ -47,6 +55,12 @@ export default async function ClinicalNotePage({ params }: { params: { bookingId
       supabase.from("hospital_referrals").select("id, status, urgency, hospital_partners(name)").eq("booking_id", params.bookingId),
     ]);
     return (
+      <>
+      {bookedBy && (
+        <Notice tone="info" className="mx-auto mb-3 max-w-3xl" title={`This visit is for ${(booking as any).patient?.name}`}>
+          {bookedBy}. Everything you record here goes on {(booking as any).patient?.name}&apos;s record.
+        </Notice>
+      )}
       <ClinicalNoteView
         note={existingNote}
         vitals={vitals}
@@ -56,6 +70,7 @@ export default async function ClinicalNotePage({ params }: { params: { bookingId
         referrals={referrals ?? []}
         patient={booking.patient as any}
       />
+      </>
     );
   }
 
@@ -87,6 +102,12 @@ export default async function ClinicalNotePage({ params }: { params: { bookingId
   }
 
   return (
+    <>
+      {bookedBy && (
+        <Notice tone="info" className="mx-auto mb-3 max-w-3xl" title={`This visit is for ${(booking as any).patient?.name}`}>
+          {bookedBy}. Everything you record here goes on {(booking as any).patient?.name}&apos;s record.
+        </Notice>
+      )}
     <ClinicalNoteClient
       noteId={noteId}
       draft={existingNote}
@@ -96,5 +117,6 @@ export default async function ClinicalNotePage({ params }: { params: { bookingId
       previousNotes={previousNotes}
       serviceType={booking.service_type}
     />
+    </>
   );
 }

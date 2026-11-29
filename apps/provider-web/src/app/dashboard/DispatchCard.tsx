@@ -23,6 +23,8 @@ interface DispatchRequest {
     patient_lng?: number | null;
     /** First name and age only until accepted; allergies because they affect safe care */
     patient?: { first_name: string; age: number | null; allergies: string[] } | null;
+    /** Set when booked for someone else: "Booked by Ade for their mother" */
+    booked_by?: string | null;
   } | null;
 }
 
@@ -97,6 +99,7 @@ export default function DispatchCard({ request }: { request: DispatchRequest }) 
         <div className="min-w-0 flex-1">
           <b className="block text-ds-control text-ink">{serviceLabel}</b>
           <span className="block truncate text-ds-sm text-muted">{who} · {area(booking.patient_address)}</span>
+          {booking.booked_by && <span className="block truncate text-ds-xs font-bold text-teal-deep">{booking.booked_by}</span>}
         </div>
       </div>
 

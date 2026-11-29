@@ -69,6 +69,7 @@ export default function BookProviderClient({
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState("");
   const [familyMemberId, setFamilyMemberId] = useState<string | null>(null);
+  const [whoPending, setWhoPending] = useState<string | null>(null);
   const [scheduledAt, setScheduledAt] = useState<string | null>(null);
   const [scheduleReady, setScheduleReady] = useState(true);
 
@@ -78,6 +79,7 @@ export default function BookProviderClient({
 
   async function book() {
     if (!coords || !scheduleReady) return;
+    if (whoPending) { setError(whoPending); return; }
     setBooking(true);
     setError("");
 
@@ -255,7 +257,7 @@ export default function BookProviderClient({
       </div>
 
       <div className="mt-[26px] space-y-[26px]">
-        {!followUpId && <FamilyMemberPicker onChange={setFamilyMemberId} />}
+        {!followUpId && <FamilyMemberPicker onChange={setFamilyMemberId} onPendingChange={setWhoPending} />}
         {!followUpId && (
           <SchedulePicker
             key={`${chosen?.id ?? "followUp"}-${presetAt ?? ""}`}

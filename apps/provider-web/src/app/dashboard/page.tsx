@@ -4,6 +4,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createServerSupabase, createAdminSupabase } from "@/lib/supabase-server";
+import { familyMembersByIds } from "@/lib/visit-patient";
 import { SERVICE_LABELS, BOOKING_STATUS_LABELS, formatNaira } from "@streetdocmd/shared";
 import { loadOpenOffers } from "@/lib/dispatch";
 import { hasCurrentAgreement } from "@/lib/onboarding";
@@ -89,7 +90,7 @@ export default async function DashboardPage({
     // Today's schedule: visits accepted or underway, and today's completed ones
     supabase
       .from("bookings")
-      .select("id, service_type, status, scheduled_at, accepted_at, completed_at, users!bookings_patient_id_fkey(name)")
+      .select("id, service_type, status, scheduled_at, accepted_at, completed_at, family_member_id, users!bookings_patient_id_fkey(name)")
       .eq("provider_id", provider.id)
       .in("status", ["accepted", "en_route", "arrived", "in_progress", "completed"])
       .gte("updated_at", new Date(now.getTime() - 2 * DAY_MS).toISOString())
@@ -128,6 +129,8 @@ export default async function DashboardPage({
   const earnedLastWeek = sum(lastWeekStart, weekStart);
   const weekTrend = earnedLastWeek > 0 ? Math.round(((earnedThisWeek - earnedLastWeek) / earnedLastWeek) * 100) : null;
 
+  // Booked for a family member: the schedule names the person being seen
+  const members = await familyMembersByIds(admin, ((upcoming ?? []) as any[]).map(b => b.family_member_id));
   const todayKey = lagosDay(now);
   const schedule = ((upcoming ?? []) as any[])
     .filter(b => {
@@ -138,7 +141,7 @@ export default async function DashboardPage({
       id: b.id as string,
       time: new Date(b.scheduled_at ?? b.accepted_at ?? b.completed_at)
         .toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: TZ }).toLowerCase(),
-      who: String(b.users?.name ?? "Patient").split(" ")[0],
+      who: String((b.family_member_id ? members.get(b.family_member_id)?.name : null) ?? b.users?.name ?? "Patient").split(" ")[0],
       what: sentence((SERVICE_LABELS as Record<string, string>)[b.service_type] ?? b.service_type),
       state: b.status === "completed" ? "done" : "open",
     }));

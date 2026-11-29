@@ -75,16 +75,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 4. Update patient record with any new conditions/medications/allergies
+  // 4. Update patient record with any new conditions/medications/allergies.
+  // A visit booked for a family member updates that person's record, never
+  // the account holder's.
+  const { data: visitFor } = bookingId
+    ? await admin.from("bookings").select("family_member_id").eq("id", bookingId).maybeSingle()
+    : { data: null };
+  const familyMemberId: string | null = (visitFor as any)?.family_member_id ?? null;
   if (patientId) {
-    const { data: patient } = await admin.from("users").select("known_conditions, current_medications, allergies").eq("id", patientId).single();
+    const recordTable = familyMemberId ? "family_members" : "users";
+    const recordId = familyMemberId ?? patientId;
+    const { data: patient } = await admin.from(recordTable).select("known_conditions, current_medications, allergies").eq("id", recordId).single();
     if (patient) {
       const newConditions = noteData.chronic_issues?.added ?? [];
       const newMeds = (noteData.current_medications_note ?? []).filter((m: any) => m.status === "confirmed").map((m: any) => m.name);
       const existingConditions: string[] = patient.known_conditions ?? [];
       const merged = [...new Set([...existingConditions, ...newConditions])];
       if (merged.length !== existingConditions.length) {
-        await admin.from("users").update({ known_conditions: merged }).eq("id", patientId);
+        await admin.from(recordTable).update({ known_conditions: merged }).eq("id", recordId);
       }
     }
   }

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Navigation, Phone } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { getEncounterRoute, type Profession } from "@streetdocmd/shared";
-import { Button } from "@/components/ds";
+import { Button, useDialog } from "@/components/ds";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -40,6 +40,7 @@ export default function ActiveBookingClient({
   patientPhone,
   profession,
   directionsUrl,
+  seenFor,
 }: {
   bookingId: string;
   currentStatus: BookingStatus;
@@ -49,6 +50,8 @@ export default function ActiveBookingClient({
   profession: Profession;
   /** Maps link to the patient's address */
   directionsUrl: string | null;
+  /** Set when the visit was booked for someone else (a family member) */
+  seenFor?: { name: string; bookedBy: string; bookedByPhone: string | null } | null;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -56,6 +59,48 @@ export default function ActiveBookingClient({
 
   const [status, setStatus]   = useState<BookingStatus>(currentStatus);
   const [loading, setLoading] = useState(false);
+  const dialog = useDialog();
+  // Visits booked for someone else: the provider confirms who they're
+  // seeing before the visit starts (once per visit, on this device)
+  const confirmKey = `sdm-confirmed-patient-${bookingId}`;
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    try { if (sessionStorage.getItem(confirmKey) === "1") setConfirmed(true); } catch {}
+  }, [confirmKey]);
+
+  async function confirmPatient() {
+    if (!seenFor || confirmed) return true;
+    const ok = await dialog.confirm({
+      title: `Is this ${seenFor.name}?`,
+      message: (
+        <>
+          This visit was booked by <b>{seenFor.bookedBy}</b> for <b>{seenFor.name}</b>.
+          Before you start, ask the patient their full name and check it matches. Your notes become {seenFor.name}&apos;s record.
+        </>
+      ),
+      confirmLabel: `Yes, I'm seeing ${seenFor.name}`,
+      cancelLabel: "Not the right person",
+    });
+    if (ok) {
+      setConfirmed(true);
+      try { sessionStorage.setItem(confirmKey, "1"); } catch {}
+      return true;
+    }
+    await dialog.alert({
+      title: "Don't start the visit yet",
+      message: (
+        <>
+          Call {seenFor.bookedBy}{seenFor.bookedByPhone ? <> on <b>{seenFor.bookedByPhone}</b></> : null} to confirm who the visit is for.
+          If it&apos;s for someone else, contact StreetdocMD support before you begin.
+        </>
+      ),
+    });
+    return false;
+  }
+
+  async function startNotes() {
+    if (await confirmPatient()) router.push(encounterHref);
+  }
 
   const stageIndex = STAGES.findIndex(s => s.status === status);
   const stage      = STAGES[stageIndex];
@@ -66,6 +111,7 @@ export default function ActiveBookingClient({
   // takes the visit through to "completed" (see api/clinical-note/submit).
   async function advance() {
     if (!nextStatus) return;
+    if (nextStatus === "arrived" && !(await confirmPatient())) return;
 
     setLoading(true);
     const now    = new Date().toISOString();
@@ -108,7 +154,9 @@ export default function ActiveBookingClient({
       {status !== "completed" && (
         <div className="sticky bottom-[76px] z-20 rounded-ds-lg border border-line bg-surface/95 p-3.5 shadow-ds backdrop-blur md:bottom-4">
           {status === "arrived" || status === "in_progress" ? (
-            <Button href={encounterHref} block>{stage.action}</Button>
+            status === "arrived" && seenFor && !confirmed
+              ? <Button block onClick={startNotes}>{stage.action}</Button>
+              : <Button href={encounterHref} block>{stage.action}</Button>
           ) : nextStatus ? (
             <Button block onClick={advance} disabled={loading}>{loading ? "Updating…" : stage.action}</Button>
           ) : null}

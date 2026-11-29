@@ -30,6 +30,12 @@ export default function ApproveWithdrawalButton({
         setError(body?.error ?? `Request failed (${res.status}).`);
         return;
       }
+      // Sent, unless Paystack is waiting for an OTP: then say what to do
+      if (typeof body?.message === "string" && body.message.includes("OTP")) {
+        setError(body.message);
+        router.refresh();
+        return;
+      }
       setOpen(false);
       router.refresh();
     } catch {
@@ -42,13 +48,13 @@ export default function ApproveWithdrawalButton({
   return (
     <>
       <button onClick={() => { setError(null); setOpen(true); }} className="btn-success px-3 py-1.5 text-xs">
-        Approve
+        Send payout
       </button>
       <ConfirmModal
         open={open}
-        title="Approve this withdrawal?"
+        title="Send this payout?"
         tone="success"
-        confirmLabel={loading ? "Approving…" : "Approve withdrawal"}
+        confirmLabel={loading ? "Sending…" : "Send now"}
         loading={loading}
         error={error}
         onConfirm={approve}
@@ -58,7 +64,10 @@ export default function ApproveWithdrawalButton({
         {warning && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700">{warning}</p>
         )}
-        <p>The amount is deducted from the provider&apos;s wallet and the withdrawal is marked processed.</p>
+        <p>
+          This sends the money from your Paystack balance to the provider&apos;s bank. Paystack checks the account
+          holder&apos;s name first and nothing is sent if it doesn&apos;t match. The provider is told when it arrives.
+        </p>
       </ConfirmModal>
     </>
   );
