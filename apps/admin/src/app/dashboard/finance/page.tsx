@@ -1,54 +1,123 @@
-import { Wallet } from "lucide-react";
-import { createServerSupabase } from "@/lib/supabase-server";
+import Link from "next/link";
+import { Download, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { createAdminSupabase } from "@/lib/supabase-server";
 import { formatNaira } from "@/lib/shared";
-import { revenueSince } from "@/lib/revenue";
+import { isIncome, loadLedger, totals, type LedgerRow } from "@/lib/revenue";
+import {
+  RANGES, bucketKey, bucketKeys, bucketLabel, lagosDateTime, rangeBounds, rangeKey, startOf, type RangeKey,
+} from "@/lib/finance-period";
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
+import { Legend, STREAMS, StreamBars, VizStyles, type ChartPoint, type StreamKey } from "./FinanceCharts";
 
 export const dynamic = "force-dynamic";
 
-async function getFinancials() {
-  const supabase = createServerSupabase();
-  // Day, week (from Sunday) and month boundaries in Lagos time (UTC+1)
-  const LAGOS = 3600_000;
-  const lagos = new Date(Date.now() + LAGOS);
-  const at = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d) - LAGOS).toISOString();
-  const [y, m, d] = [lagos.getUTCFullYear(), lagos.getUTCMonth(), lagos.getUTCDate()];
-  const startOfDay = at(y, m, d);
-  const startOfWeek = at(y, m, d - lagos.getUTCDay());
-  const startOfMonth = at(y, m, 1);
+const naira = (v: number) => formatNaira(Math.round(v));
+const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
-  const [allTime, monthly, weekly, daily, pendingWithdrawals, inFlight] = await Promise.all([
-    revenueSince(supabase),
-    revenueSince(supabase, startOfMonth),
-    revenueSince(supabase, startOfWeek),
-    revenueSince(supabase, startOfDay),
-    supabase
-      .from("withdrawals")
+const KIND_LABEL: Record<LedgerRow["kind"], string> = {
+  visit: "Home visit", pharmacy: "Medicines", lab: "Lab tests", refund: "Refund", payout: "Provider payout",
+};
+
+async function getFinancials() {
+  const db = createAdminSupabase();
+  const [ledger, pendingWithdrawals, inFlight, wallets] = await Promise.all([
+    loadLedger(db),
+    db.from("withdrawals")
       .select("id, provider_id, amount, bank_name, account_number, account_name, requested_at, providers(name, wallet_balance)")
       .eq("status", "pending")
       .order("requested_at", { ascending: true }),
     // Payouts with Paystack, and recent failures
-    supabase
-      .from("withdrawals")
+    db.from("withdrawals")
       .select("id, amount, status, failure_reason, account_name, bank_name, requested_at, providers(name)")
       .or(`status.eq.approved,and(status.eq.failed,requested_at.gte.${new Date(Date.now() - 14 * 86_400_000).toISOString()})`)
       .order("requested_at", { ascending: false }),
+    db.from("providers").select("wallet_balance").gt("wallet_balance", 0),
   ]);
-
   return {
-    allTime,
-    monthly,
-    weekly,
-    daily,
+    ledger,
     pendingWithdrawals: pendingWithdrawals.data ?? [],
     inFlight: inFlight.data ?? [],
+    walletTotal: (wallets.data ?? []).reduce((s, p) => s + Number(p.wallet_balance ?? 0), 0),
   };
 }
 
-export default async function FinancePage() {
-  const { allTime, monthly, weekly, daily, pendingWithdrawals, inFlight } = await getFinancials();
+function Delta({ now, before }: { now: number; before: number }) {
+  if (!before) return <span className="text-xs text-gray-400">No earlier period to compare</span>;
+  const change = (now - before) / before;
+  const up = change >= 0;
+  const Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs font-medium ${up ? "text-success" : "text-danger"}`}>
+      <Icon size={14} aria-hidden />
+      {up ? "+" : "−"}{pct(Math.abs(change))} on the previous period
+    </span>
+  );
+}
+
+function Tile({ label, value, sub }: { label: string; value: string; sub?: React.ReactNode }) {
+  return (
+    <div className="card p-5">
+      <p className="text-xs font-medium text-gray-500">{label}</p>
+      <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{value}</p>
+      {sub && <p className="mt-1 text-xs text-gray-400">{sub}</p>}
+    </div>
+  );
+}
+
+export default async function FinancePage({ searchParams }: { searchParams: { range?: string } }) {
+  const range: RangeKey = rangeKey(searchParams.range);
+  const { since, prevSince } = rangeBounds(range);
+  const { ledger, pendingWithdrawals, inFlight, walletTotal } = await getFinancials();
+
+  const inRange = (r: LedgerRow) => !since || new Date(r.at) >= since;
+  const rows = ledger.filter(inRange);
+  const prevRows = since && prevSince ? ledger.filter(r => { const t = new Date(r.at); return t >= prevSince && t < since; }) : [];
+
+  // ── Revenue box ──
+  const cur = totals(rows);
+  const prev = totals(prevRows);
+  const fromStart = (unit: "day" | "week" | "month") => totals(ledger.filter(r => new Date(r.at) >= startOf(unit))).net;
+  const periods = [
+    { label: "Today", value: fromStart("day") },
+    { label: "This week", value: fromStart("week") },
+    { label: "This month", value: fromStart("month") },
+    { label: "All time", value: totals(ledger).net },
+  ];
+
+  // ── Tiles ──
+  const income = rows.filter(r => isIncome(r) && r.status !== "refunded");
+  const refunds = rows.filter(r => r.kind === "refund");
+  const payouts = rows.filter(r => r.kind === "payout");
+  const paidOut = payouts.filter(r => r.status === "paid").reduce((s, r) => s - r.amount, 0);
+  const sending = payouts.filter(r => r.status === "sending").reduce((s, r) => s - r.amount, 0);
+  const requested = (pendingWithdrawals as any[]).reduce((s, w) => s + Number(w.amount ?? 0), 0)
+    + (inFlight as any[]).filter(w => w.status === "approved").reduce((s, w) => s + Number(w.amount ?? 0), 0);
+
+  // ── Charts: buckets from the first payment (all time) or the range start ──
+  const bucket = RANGES[range].bucket;
+  const firstAt = since ?? (ledger.length ? new Date(ledger[ledger.length - 1].at) : startOf("month"));
+  const blank = (): Record<StreamKey, number> => ({ visit: 0, pharmacy: 0, lab: 0 });
+  const revenueBy = new Map(bucketKeys(bucket, firstAt).map(k => [k, blank()]));
+  const paidBy = new Map([...revenueBy.keys()].map(k => [k, blank()]));
+  for (const r of income) {
+    const k = bucketKey(bucket, r.at);
+    const s = r.kind as StreamKey;
+    if (revenueBy.has(k)) { revenueBy.get(k)![s] += r.revenue; paidBy.get(k)![s] += r.amount; }
+  }
+  const series = (m: Map<string, Record<StreamKey, number>>): ChartPoint[] =>
+    [...m].map(([k, v]) => ({ label: bucketLabel(bucket, k), ...v }));
+
+  // ── By service ──
+  const byService = new Map<string, { stream: StreamKey; count: number; paid: number; revenue: number }>();
+  for (const r of income) {
+    const e = byService.get(r.label) ?? { stream: r.kind as StreamKey, count: 0, paid: 0, revenue: 0 };
+    e.count++; e.paid += r.amount; e.revenue += r.revenue;
+    byService.set(r.label, e);
+  }
+  const services = [...byService].sort((a, b) => b[1].revenue - a[1].revenue);
+  const color = (s: StreamKey) => STREAMS.find(x => x.key === s)!.color;
 
   // Requests reserve their amount from the wallet (migration 081), so the
   // balance shown is what's left after them; below zero means the records
@@ -58,26 +127,127 @@ export default async function FinancePage() {
     pendingByProvider.set(w.provider_id, (pendingByProvider.get(w.provider_id) ?? 0) + Number(w.amount ?? 0));
   }
 
-  const revenueCards = [
-    { label: "Today", rev: daily },
-    { label: "This week", rev: weekly },
-    { label: "This month", rev: monthly },
-    { label: "All time", rev: allTime },
-  ];
+  const recent = rows.slice(0, 50);
 
   return (
-    <div>
-      <PageHeader title="Finance" description="Revenue, platform commission and provider payouts." />
+    <div className="fin-viz">
+      <VizStyles />
+      <PageHeader
+        title="Finance"
+        description="Revenue, money paid by patients, provider payouts and the full transaction record. Times are Lagos time."
+        actions={
+          <a href={`/api/finance/export?range=${range}`} className="btn-secondary inline-flex items-center gap-1.5">
+            <Download size={15} aria-hidden /> Download CSV
+          </a>
+        }
+      />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        {revenueCards.map(({ label, rev }) => (
-          <div key={label} className="card p-5">
-            <p className="text-xs font-medium text-gray-500">{label} <span className="text-gray-400">· Platform net</span></p>
-            <p className="text-2xl font-bold text-gray-900 mt-1">{formatNaira(Math.round(rev.net))}</p>
-            <p className="text-xs text-gray-400 mt-1">{formatNaira(Math.round(rev.gmv))} paid by patients</p>
+      {/* Period filter: drives everything below except the revenue box's fixed periods */}
+      <nav aria-label="Period" className="mb-5 inline-flex rounded-lg border border-gray-200 bg-white p-1">
+        {(Object.keys(RANGES) as RangeKey[]).map(k => (
+          <Link key={k} href={`/dashboard/finance?range=${k}`} scroll={false}
+            aria-current={k === range ? "page" : undefined}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${k === range ? "bg-brand text-white" : "text-gray-600 hover:text-gray-900"}`}>
+            {RANGES[k].label}
+          </Link>
+        ))}
+      </nav>
+
+      {/* Revenue only */}
+      <section className="card mb-4 p-5" aria-labelledby="revenue-heading">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 id="revenue-heading" className="text-sm font-semibold text-gray-900">Platform revenue</h2>
+            <p className="text-xs text-gray-500">What StreetdocMD keeps after providers, pharmacies and labs are paid · {RANGES[range].label.toLowerCase()}</p>
+            <p className="mt-2 text-4xl font-bold tabular-nums tracking-tight text-gray-900">{naira(cur.net)}</p>
+            <div className="mt-1">{since ? <Delta now={cur.net} before={prev.net} /> : <span className="text-xs text-gray-400">Since the first payment</span>}</div>
           </div>
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:w-[560px]">
+            {periods.map(p => (
+              <div key={p.label} className="rounded-lg bg-page px-3 py-2.5">
+                <dt className="text-xs text-gray-500">{p.label}</dt>
+                <dd className="mt-0.5 text-base font-semibold tabular-nums text-gray-900">{naira(p.value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Tile label="Paid by patients" value={naira(cur.gmv)}
+          sub={<>{income.length} payment{income.length === 1 ? "" : "s"}{income.length ? ` · ${naira(cur.gmv / income.length)} average` : ""}</>} />
+        <Tile label="Take rate" value={cur.gmv ? pct(cur.net / cur.gmv) : "—"} sub="Platform revenue ÷ paid by patients" />
+        <Tile label="Paid to providers" value={naira(paidOut)}
+          sub={sending ? `${naira(sending)} still with Paystack` : "Payouts confirmed by the bank"} />
+        <Tile label="Owed to providers now" value={naira(walletTotal + requested)}
+          sub={`${naira(walletTotal)} in wallets · ${naira(requested)} requested`} />
+      </div>
+      {refunds.length > 0 && (
+        <p className="-mt-3 mb-6 text-xs text-gray-500">
+          {refunds.length} refund{refunds.length === 1 ? "" : "s"} in this period, {naira(refunds.reduce((s, r) => s - r.amount, 0))} in total. Refunded payments are left out of the figures above.
+        </p>
+      )}
+
+      {/* Charts */}
+      <div className="mb-6 grid gap-4 lg:grid-cols-2">
+        {[
+          { title: "Platform revenue", data: series(revenueBy) },
+          { title: "Paid by patients", data: series(paidBy) },
+        ].map(c => (
+          <section key={c.title} className="card p-5">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-gray-900">
+                {c.title} <span className="font-normal text-gray-400">· by {bucket}</span>
+              </h2>
+              <Legend />
+            </div>
+            <StreamBars data={c.data} empty="No payments in this period" />
+          </section>
         ))}
       </div>
+
+      {/* By service */}
+      <section className="card mb-6">
+        <div className="border-b border-gray-100 px-5 py-4">
+          <h2 className="text-sm font-semibold text-gray-900">Revenue by service</h2>
+          <p className="mt-0.5 text-xs text-gray-500">{RANGES[range].label}, refunds left out</p>
+        </div>
+        {services.length === 0 ? (
+          <EmptyState compact icon={Wallet} title="No payments in this period" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table-base">
+              <thead>
+                <tr><th>Service</th><th className="text-right">Payments</th><th className="text-right">Paid by patients</th><th className="text-right">Platform revenue</th><th className="w-[30%]">Share of revenue</th></tr>
+              </thead>
+              <tbody>
+                {services.map(([label, s]) => {
+                  const share = cur.net ? s.revenue / cur.net : 0;
+                  return (
+                    <tr key={label}>
+                      <td className="font-medium text-gray-900">
+                        <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: color(s.stream) }} aria-hidden />
+                        {label}
+                      </td>
+                      <td className="text-right tabular-nums">{s.count}</td>
+                      <td className="text-right tabular-nums">{naira(s.paid)}</td>
+                      <td className="text-right font-medium tabular-nums text-gray-900">{naira(s.revenue)}</td>
+                      <td>
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 rounded-full bg-track" aria-hidden>
+                            <div className="h-2 rounded-full" style={{ width: `${Math.max(share * 100, share ? 2 : 0)}%`, background: color(s.stream) }} />
+                          </div>
+                          <span className="w-12 text-right text-xs tabular-nums text-gray-600">{pct(share)}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className="card">
         <div className="px-5 py-4 border-b border-gray-100">
@@ -165,6 +335,50 @@ export default async function FinancePage() {
           </div>
         </section>
       )}
+
+      {/* Transaction history */}
+      <section className="card mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900">
+              Transaction history <span className="ml-1 text-xs font-normal text-gray-400">({rows.length})</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-gray-500">
+              {rows.length > recent.length ? `The latest ${recent.length}. ` : ""}Download the CSV for every transaction in {RANGES[range].label.toLowerCase()}, with each party&apos;s share.
+            </p>
+          </div>
+          <a href={`/api/finance/export?range=${range}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
+            <Download size={14} aria-hidden /> CSV
+          </a>
+        </div>
+        {recent.length === 0 ? (
+          <EmptyState compact icon={Wallet} title="No transactions in this period" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table-base">
+              <thead>
+                <tr><th>Date</th><th>Type</th><th>Reference</th><th>Details</th><th>Patient or provider</th><th className="text-right">Amount</th><th className="text-right">Platform revenue</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {recent.map(r => (
+                  <tr key={r.id}>
+                    <td className="whitespace-nowrap text-gray-500">{lagosDateTime(r.at)}</td>
+                    <td className="whitespace-nowrap text-gray-700">{KIND_LABEL[r.kind]}</td>
+                    <td className="font-mono text-xs text-gray-600">{r.ref}</td>
+                    <td className="text-gray-700">{r.label}</td>
+                    <td className="text-gray-700">{r.party}</td>
+                    <td className={`whitespace-nowrap text-right font-medium tabular-nums ${r.amount < 0 ? "text-gray-700" : "text-gray-900"}`}>
+                      {r.amount < 0 ? "−" : ""}{naira(Math.abs(r.amount))}
+                    </td>
+                    <td className="whitespace-nowrap text-right tabular-nums text-gray-700">{isIncome(r) ? naira(r.revenue) : "—"}</td>
+                    <td className="whitespace-nowrap text-xs capitalize text-gray-500">{r.status.replace(/_/g, " ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
