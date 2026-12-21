@@ -137,7 +137,7 @@ export default function Sidebar({
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Admin navigation">
+        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto scrollbar-dark" aria-label="Admin navigation">
           {NAV_SECTIONS.map(({ label, items }) => (
             <div key={label}>
               <p className="text-[11px] font-semibold text-blue-300/60 uppercase tracking-widest px-3 mb-1.5">

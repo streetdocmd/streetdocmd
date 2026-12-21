@@ -5,6 +5,22 @@
 
 @layer base {
   * { box-sizing: border-box; }
+
+  /* Thin, rounded scrollbars with no arrow buttons, for the page and tables */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(203 213 225) transparent;
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(203 213 225);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgb(148 163 184); }
+  ::-webkit-scrollbar-button { display: none; }
   body {
     @apply bg-gray-50 text-gray-900 antialiased;
     font-family: var(--font);
@@ -67,4 +83,14 @@
   .table-base tbody tr {
     @apply border-b border-gray-50 last:border-0 hover:bg-gray-50/60 transition-colors;
   }
+
+  /* Scrollbar on the navy sidebar: a faint white thumb that brightens on hover */
+  .scrollbar-dark {
+    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  }
+  .scrollbar-dark:hover {
+    scrollbar-color: rgb(255 255 255 / 0.35) transparent;
+  }
+  .scrollbar-dark::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.18); }
+  .scrollbar-dark::-webkit-scrollbar-thumb:hover { background-color: rgb(255 255 255 / 0.35); }
 }

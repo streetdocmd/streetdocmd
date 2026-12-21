@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { formatNaira } from "@/lib/shared";
 import { INVESTIGATION_STATUS } from "@/lib/investigation-status";
+import GiveMoreTime from "@/components/ui/GiveMoreTime";
 
 // Shared investigation statuses (migration 067)
 const STATUS_LABELS: Record<string, string> = Object.fromEntries(Object.entries(INVESTIGATION_STATUS).map(([k, v]) => [k, v.label]));
@@ -131,6 +132,9 @@ function OrdersTable({ orders }: { orders: any[] }) {
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLOR[o.status] ?? "bg-gray-100 text-gray-600"}`}>
                         {STATUS_LABELS[o.status] ?? o.status}
                       </span>
+                      {o.status === "lab_requested" && o.lab_deadline && new Date(o.lab_deadline).getTime() > Date.now() && (
+                        <GiveMoreTime kind="lab_order" id={o.id} deadline={o.lab_deadline} />
+                      )}
                     </td>
                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                       {new Date(o.ordered_at).toLocaleDateString("en-NG")}

@@ -9,6 +9,7 @@ import { transition } from "@/lib/investigations";
 import CheckoutPanel from "./CheckoutPanel";
 import ShareResults from "./ShareResults";
 import AutoRefresh from "./AutoRefresh";
+import GiveMoreTime from "@/components/GiveMoreTime";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +139,18 @@ export default async function InvestigationPage({ params, searchParams }: { para
       )}
       {status === "exception" && (
         <Notice tone="warn">We&apos;re having trouble finding a lab for this order. Our team has been alerted and will contact you shortly.</Notice>
+      )}
+
+      {/* Waiting for the lab to accept: the patient can give it longer before we ask another lab */}
+      {status === "lab_requested" && order.lab_deadline && new Date(order.lab_deadline).getTime() > Date.now() && (
+        <Card>
+          <p className="text-ds-sm text-ink">
+            Waiting for <b>{lab?.name ?? "the lab"}</b> to accept your order. If they don&apos;t reply by{" "}
+            <b>{when(order.lab_deadline)}</b>, we&apos;ll ask another lab near you.
+          </p>
+          <p className="mb-3 mt-1 text-ds-sm text-muted">Prefer this lab? You can give them more time.</p>
+          <GiveMoreTime kind="lab_order" id={order.id} />
+        </Card>
       )}
 
       {/* After payment: progress */}

@@ -12,7 +12,12 @@ export interface NotificationItem {
   created_at: string;
 }
 
-export type Channel = "email" | "push";
+export type Channel = "email" | "push" | "whatsapp";
+
+// Categories that can go to WhatsApp (migration 082); reviews stay email and push
+export const WHATSAPP_CATEGORIES = ["visits", "orders", "payments", "account", "admin"];
+
+export interface WhatsAppSettings { available: boolean; on: boolean; phone: string | null }
 export type Prefs = Record<string, Partial<Record<Channel, boolean>>>;
 
 export const CATEGORY_INFO: Record<string, { label: string; text: string }> = {

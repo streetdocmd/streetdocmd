@@ -12,7 +12,7 @@ export default async function LabsPage() {
     admin
       .from("investigation_orders")
       .select(`
-        id, status, ordered_at, resulted_at, tests, payment_status, amount_paid, lab_price_total, collection_fee,
+        id, status, ordered_at, resulted_at, lab_deadline, tests, payment_status, amount_paid, lab_price_total, collection_fee,
         users!patient_id(name),
         providers(name),
         lab_partners(name)

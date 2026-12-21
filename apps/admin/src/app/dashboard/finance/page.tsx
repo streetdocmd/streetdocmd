@@ -9,7 +9,8 @@ import {
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
-import { Legend, STREAMS, StreamBars, VizStyles, type ChartPoint, type StreamKey } from "./FinanceCharts";
+import { Legend, StreamBars, type ChartPoint } from "./FinanceCharts";
+import { STREAMS, VIZ_CSS, type StreamKey } from "./streams";
 
 export const dynamic = "force-dynamic";
 
@@ -131,7 +132,7 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
 
   return (
     <div className="fin-viz">
-      <VizStyles />
+      <style>{VIZ_CSS}</style>
       <PageHeader
         title="Finance"
         description="Revenue, money paid by patients, provider payouts and the full transaction record. Times are Lagos time."

@@ -1,5 +1,6 @@
-// Delivers rows from public.notifications (migration 065) by email (Resend)
-// and push (Expo for the mobile apps, Web Push for browsers).
+// Delivers rows from public.notifications (migration 065) by email (Resend),
+// push (Expo for the mobile apps, Web Push for browsers) and WhatsApp (Meta's
+// Cloud API, migration 082) for people who turned WhatsApp updates on.
 //
 // Called by the notifications_dispatch trigger with { id }, and by the
 // notifications-sweep cron job with { sweep: true } to retry what's pending.
@@ -15,6 +16,14 @@ const RESEND_FROM_EMAIL = Deno.env.get("RESEND_FROM_EMAIL") ?? "contact@streetdo
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
 const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") ?? "mailto:contact@streetdocmd.com";
+
+// WhatsApp Cloud API. The template must be approved in WhatsApp Manager with
+// three body variables: {{1}} title, {{2}} message, {{3}} link.
+const WHATSAPP_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
+const WHATSAPP_PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? "";
+const WHATSAPP_TEMPLATE = Deno.env.get("WHATSAPP_TEMPLATE") ?? "streetdocmd_update";
+const WHATSAPP_TEMPLATE_LANG = Deno.env.get("WHATSAPP_TEMPLATE_LANG") ?? "en";
+const WHATSAPP_API_VERSION = Deno.env.get("WHATSAPP_API_VERSION") ?? "v23.0";
 
 const APP_URLS: Record<string, string> = {
   patient: Deno.env.get("PATIENT_APP_URL") ?? "https://app.streetdocmd.com",
@@ -160,6 +169,56 @@ async function sendPush(n: Row, url: string): Promise<string> {
   return sent ? `sent_${sent}` : "failed";
 }
 
+// 08012345678 and +2348012345678 both become 2348012345678 (as in migration 082)
+function waNumber(phone: string | null | undefined): string | null {
+  const d = String(phone ?? "").replace(/\D/g, "");
+  if (!d) return null;
+  if (/^0\d{10}$/.test(d)) return "234" + d.slice(1);
+  if (/^2340\d{10}$/.test(d)) return "234" + d.slice(4);
+  return d.length >= 10 ? d : null;
+}
+
+// Template variables can't hold line breaks, tabs or runs of 4+ spaces
+const waText = (s: string, max: number) => {
+  const t = s.replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim();
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
+};
+
+async function whatsappEnabled(): Promise<boolean> {
+  if (!WHATSAPP_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) return false;
+  const { data } = await supabase.from("notification_config").select("value").eq("key", "whatsapp_enabled").maybeSingle();
+  return data?.value === "true";
+}
+
+async function sendWhatsApp(to: string, n: Row, url: string): Promise<{ status: string; messageId?: string }> {
+  const res = await fetch(`https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to,
+      type: "template",
+      template: {
+        name: WHATSAPP_TEMPLATE,
+        language: { code: WHATSAPP_TEMPLATE_LANG },
+        components: [{
+          type: "body",
+          parameters: [
+            { type: "text", text: waText(n.title, 120) },
+            { type: "text", text: waText(n.body, 600) },
+            { type: "text", text: url },
+          ],
+        }],
+      },
+    }),
+  }).catch(() => null);
+  if (!res) return { status: "failed_network" };
+  const json = await res.json().catch(() => null);
+  const messageId = json?.messages?.[0]?.id as string | undefined;
+  if (res.ok && messageId) return { status: "accepted", messageId };
+  return { status: `failed_${json?.error?.code ?? res.status}` };
+}
+
 async function deliver(id: string) {
   // Claim the row so two callers never send it twice
   const { data: claimed } = await supabase
@@ -175,13 +234,15 @@ async function deliver(id: string) {
   // Too old to be useful (e.g. queued while the function was down): keep it
   // in the inbox but don't email or push it
   if (Date.now() - new Date((n as any).created_at).getTime() > 6 * 3600_000) {
-    await supabase.from("notifications").update({ status: "done", email_status: "expired", push_status: "expired" }).eq("id", id);
+    await supabase.from("notifications")
+      .update({ status: "done", email_status: "expired", push_status: "expired", ...(n.channels.includes("whatsapp") ? { whatsapp_status: "expired" } : {}) })
+      .eq("id", id);
     return { id, expired: true };
   }
 
   try {
     const [{ data: user }, { data: pref }] = await Promise.all([
-      supabase.from("users").select("email, name").eq("id", n.user_id).maybeSingle(),
+      supabase.from("users").select("email, name, phone, whatsapp_opt_in_at").eq("id", n.user_id).maybeSingle(),
       supabase.from("notification_preferences").select("prefs").eq("user_id", n.user_id).maybeSingle(),
     ]);
     const p = (pref?.prefs ?? {})[n.category] ?? {};
@@ -194,10 +255,26 @@ async function deliver(id: string) {
     let push_status = "off";
     if (n.channels.includes("push") && p.push !== false) push_status = await sendPush(n, url);
 
+    // Only for people who turned WhatsApp on, and not for this category if they switched it off
+    let whatsapp_status: string | null = null;
+    let whatsapp_message_id: string | null = null;
+    if (n.channels.includes("whatsapp")) {
+      const to = waNumber(user?.phone);
+      if (!user?.whatsapp_opt_in_at) whatsapp_status = "not_opted_in";
+      else if (p.whatsapp === false) whatsapp_status = "off";
+      else if (!to) whatsapp_status = "no_phone";
+      else if (!(await whatsappEnabled())) whatsapp_status = "not_configured";
+      else {
+        const r = await sendWhatsApp(to, n, url);
+        whatsapp_status = r.status;
+        whatsapp_message_id = r.messageId ?? null;
+      }
+    }
+
     await supabase.from("notifications")
-      .update({ status: "done", email_status, push_status, attempts: n.attempts + 1 })
+      .update({ status: "done", email_status, push_status, whatsapp_status, whatsapp_message_id, attempts: n.attempts + 1 })
       .eq("id", id);
-    return { id, email_status, push_status };
+    return { id, email_status, push_status, whatsapp_status };
   } catch (e) {
     // Back to pending for the sweep, up to 5 attempts
     await supabase.from("notifications")

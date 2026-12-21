@@ -6,6 +6,7 @@ import { formatNaira, SERVICE_LABELS } from "@/lib/shared";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import LiveRefresh from "@/components/ui/LiveRefresh";
+import GiveMoreTime from "@/components/ui/GiveMoreTime";
 
 export const dynamic = "force-dynamic";
 
@@ -231,6 +232,9 @@ export default async function BookingDetailPage({ params }: { params: { id: stri
                       <span className="block text-xs text-gray-500">
                         Offered {fmt(d.sent_at)}{d.responded_at ? ` · answered ${fmt(d.responded_at)}` : ""}
                       </span>
+                      {!d.response && new Date(d.expires_at).getTime() > Date.now() && ["pending", "paid"].includes(b.status) && (
+                        <GiveMoreTime kind="booking" id={b.id} deadline={d.expires_at} />
+                      )}
                     </span>
                     {r ? <StatusBadge status={d.response} label={r.label} tone={r.tone} /> : <StatusBadge status="waiting" label="Waiting" tone="info" />}
                   </li>

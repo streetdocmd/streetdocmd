@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase";
 import { Check, SearchX, UserX } from "lucide-react";
 import { Button, Card, TopBar, useDialog } from "@/components/ds";
 import ProviderDeclinedActions from "@/app/dashboard/bookings/ProviderDeclinedActions";
+import GiveMoreTime from "@/components/GiveMoreTime";
 
 // Nobody is going to accept: the screen stops searching and offers next steps
 const STOPPED = ["cancelled", "provider_declined", "expired"];
@@ -221,6 +222,13 @@ export default function FindingProviderPage({ params }: { params: { id: string }
             ? "Each provider has 2 minutes to accept. If they decline, we offer the next nearest available provider so you are never left waiting."
             : "We're matching you with the nearest available healthcare professional. This usually takes under a minute."}
         </p>
+        {who && offer && (
+          <div className="mt-5 w-full">
+            <p className="mb-2.5 text-ds-sm font-semibold text-ink">Happy to wait for {who}?</p>
+            <GiveMoreTime kind="booking" id={params.id}
+              onExtended={expires_at => setOffer(o => (o ? { ...o, expires_at } : o))} />
+          </div>
+        )}
       </div>
 
       <Card padded={false} className="px-4 py-1">

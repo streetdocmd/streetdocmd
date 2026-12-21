@@ -1,21 +1,23 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellRing, CheckCheck, Inbox } from "lucide-react";
+import { BellRing, CheckCheck, Inbox, MessageCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase";
 import { Button, Card, Toggle, cx } from "@/components/ds";
 import {
-  CATEGORY_INFO, currentSubscription, disableWebPush, enableWebPush, pushSupported, timeAgo,
-  type Channel, type NotificationItem, type Prefs,
+  CATEGORY_INFO, WHATSAPP_CATEGORIES, currentSubscription, disableWebPush, enableWebPush, pushSupported, timeAgo,
+  type Channel, type NotificationItem, type Prefs, type WhatsAppSettings,
 } from "@/lib/notifications";
 
-// Inbox plus per-category email and push settings (migration 065)
+// Inbox plus per-category email, push and WhatsApp settings (migrations 065, 082)
 export default function NotificationsCenter({ userId, categories }: { userId: string; categories: string[] }) {
   const router = useRouter();
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const [prefs, setPrefs] = useState<Prefs>({});
   const [push, setPush] = useState<"on" | "off" | "denied" | "unsupported" | "busy">("off");
   const [msg, setMsg] = useState("");
+  const [wa, setWa] = useState<WhatsAppSettings | null>(null);
+  const [waBusy, setWaBusy] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
@@ -24,6 +26,7 @@ export default function NotificationsCenter({ userId, categories }: { userId: st
       .then(({ data }) => setItems((data ?? []) as NotificationItem[]));
     supabase.from("notification_preferences").select("prefs").eq("user_id", userId).maybeSingle()
       .then(({ data }) => setPrefs((data?.prefs ?? {}) as Prefs));
+    supabase.rpc("whatsapp_settings").then(({ data }) => setWa((data ?? null) as WhatsAppSettings | null));
     if (!pushSupported()) setPush("unsupported");
     else if (Notification.permission === "denied") setPush("denied");
     else currentSubscription().then(s => setPush(s ? "on" : "off"));
@@ -51,6 +54,17 @@ export default function NotificationsCenter({ userId, categories }: { userId: st
     if (r === "error") setMsg("Couldn't turn on notifications in this browser. Please try again.");
   }
 
+  async function toggleWhatsApp() {
+    if (!wa) return;
+    setWaBusy(true);
+    const { data, error } = await createClient().rpc("set_whatsapp_updates", { p_on: !wa.on, p_context: "settings" });
+    setWaBusy(false);
+    if (error) { setMsg("Couldn't change WhatsApp updates. Please try again."); return; }
+    setWa(data as WhatsAppSettings);
+    setMsg(wa.on ? "WhatsApp updates are off" : "WhatsApp updates are on");
+    setTimeout(() => setMsg(""), 2500);
+  }
+
   async function markAllRead() {
     const now = new Date().toISOString();
     setItems(prev => prev?.map(n => ({ ...n, read_at: n.read_at ?? now })) ?? null);
@@ -64,6 +78,8 @@ export default function NotificationsCenter({ userId, categories }: { userId: st
   }
 
   const unread = (items ?? []).filter(n => !n.read_at).length;
+  const waCol = !!wa?.on;
+  const cols = waCol ? "grid-cols-[1fr_auto_auto_auto]" : "grid-cols-[1fr_auto_auto]";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-start">
@@ -119,18 +135,44 @@ export default function NotificationsCenter({ userId, categories }: { userId: st
             </div>
           </div>
         </Card>
+        {wa && (wa.available || wa.on) && (
+          <Card>
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-success-bg text-success"><MessageCircle size={18} aria-hidden /></span>
+              <div className="min-w-0 flex-1">
+                <b className="block text-ds-sm text-ink">WhatsApp updates</b>
+                <small className="block text-ds-xs text-muted">
+                  {wa.on
+                    ? <>On. Important updates go to <b className="text-ink">{wa.phone}</b> on WhatsApp. You can also reply STOP there to turn them off.</>
+                    : <>Get bookings, results and payment updates on WhatsApp at <b className="text-ink">{wa.phone}</b>.</>}
+                </small>
+                {!wa.on && (
+                  <small className="mt-1.5 block text-ds-xs text-muted">
+                    By turning this on, you agree that StreetdocMD can send you account updates on WhatsApp. They never include test results or diagnoses. Turn it off at any time.
+                  </small>
+                )}
+                <Button size="sm" variant={wa.on ? "secondary" : "primary"} className="mt-2.5" disabled={waBusy || (!wa.on && !wa.available)} onClick={toggleWhatsApp}>
+                  {waBusy ? "One moment…" : wa.on ? "Turn off" : "Turn on"}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
         <Card padded={false}>
-          <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 border-b border-line px-4 py-2.5 text-ds-xs font-bold text-muted">
-            <span>Send me</span><span>Email</span><span>Push</span>
+          <div className={cx("grid items-center gap-x-4 border-b border-line px-4 py-2.5 text-ds-xs font-bold text-muted", cols)}>
+            <span>Send me</span><span>Email</span><span>Push</span>{waCol && <span>WhatsApp</span>}
           </div>
           {categories.map(cat => (
-            <div key={cat} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 border-b border-line px-4 py-3 last:border-0">
+            <div key={cat} className={cx("grid items-center gap-x-4 border-b border-line px-4 py-3 last:border-0", cols)}>
               <span className="min-w-0">
                 <b className="block text-ds-sm text-ink">{CATEGORY_INFO[cat]?.label ?? cat}</b>
                 <small className="block text-ds-xs text-muted">{CATEGORY_INFO[cat]?.text}</small>
               </span>
               <Toggle label={`${CATEGORY_INFO[cat]?.label ?? cat} by email`} checked={prefs[cat]?.email !== false} onChange={v => setPref(cat, "email", v)} />
               <Toggle label={`${CATEGORY_INFO[cat]?.label ?? cat} by push`} checked={prefs[cat]?.push !== false} onChange={v => setPref(cat, "push", v)} />
+              {waCol && (WHATSAPP_CATEGORIES.includes(cat)
+                ? <Toggle label={`${CATEGORY_INFO[cat]?.label ?? cat} on WhatsApp`} checked={prefs[cat]?.whatsapp !== false} onChange={v => setPref(cat, "whatsapp", v)} />
+                : <span className="w-9 text-center text-ds-xs text-muted" aria-label="Not sent on WhatsApp">–</span>)}
             </div>
           ))}
         </Card>

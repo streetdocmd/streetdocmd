@@ -28,13 +28,17 @@ interface DispatchRequest {
   } | null;
 }
 
+// Counts from the deadline itself, so it follows along when the patient or an
+// admin gives more time (migration 083) and the page re-renders
 function useSecondsLeft(expiresAt: string) {
-  const [secs, setSecs] = useState(() => Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000)));
+  const left = () => Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+  const [secs, setSecs] = useState(left);
   useEffect(() => {
-    if (secs <= 0) return;
-    const id = setInterval(() => setSecs(s => Math.max(0, s - 1)), 1000);
+    setSecs(left());
+    const id = setInterval(() => setSecs(left()), 1000);
     return () => clearInterval(id);
-  }, [secs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expiresAt]);
   return secs;
 }
 
