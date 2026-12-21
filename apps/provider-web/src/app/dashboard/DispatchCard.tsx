@@ -90,7 +90,9 @@ export default function DispatchCard({ request }: { request: DispatchRequest }) 
       <div className="flex items-center justify-between">
         <Pill tone="info" icon={Bell}>New request</Pill>
         <span className={`inline-flex items-center gap-1.5 text-ds-sm font-extrabold tabular-nums ${secs <= 30 ? "text-danger" : "text-orange-700"}`}>
-          <Clock size={16} aria-hidden /> {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} left
+          <Clock size={16} aria-hidden /> {secs >= 3600
+            ? `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m`
+            : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`} left
         </span>
       </div>
       <div className="my-3 mb-3.5 h-1.5 overflow-hidden rounded bg-line" aria-hidden>

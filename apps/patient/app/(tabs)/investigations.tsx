@@ -4,6 +4,7 @@ import {
   Linking, ActivityIndicator
 } from "react-native";
 import { supabase } from "../../lib/supabase";
+import { GiveMoreTime } from "../../components/MoreTime";
 
 const STATUS_STEPS = [
   "ordered",
@@ -16,6 +17,7 @@ const STATUS_STEPS = [
 
 const STATUS_LABELS: Record<string, string> = {
   ordered:                    "Order Placed",
+  lab_requested:              "Waiting for the lab to accept",
   confirmed:                  "Confirmed by Lab",
   sample_collector_dispatched:"Sample Collector En Route",
   sample_collected:           "Sample Collected",
@@ -45,6 +47,7 @@ interface Order {
   status: string;
   ordered_at: string;
   resulted_at: string | null;
+  lab_deadline: string | null;
   tests: { test_name: string; price: number }[];
   lab_partners: { name: string };
   investigation_results: Result[];
@@ -85,7 +88,7 @@ export default function InvestigationsScreen() {
     const { data } = await supabase
       .from("investigation_orders")
       .select(`
-        id, status, ordered_at, resulted_at, tests,
+        id, status, ordered_at, resulted_at, tests, lab_deadline,
         lab_partners(name),
         investigation_results(id, test_name, result_value, unit, reference_range, flag, result_pdf_url)
       `)
@@ -155,6 +158,9 @@ export default function InvestigationsScreen() {
                   ))}
                 </View>
                 <Text style={s.statusLabel}>{STATUS_LABELS[order.status]}</Text>
+                {order.status === "lab_requested" && order.lab_deadline && new Date(order.lab_deadline).getTime() > Date.now() && (
+                  <GiveMoreTime kind="lab_order" id={order.id} who={order.lab_partners?.name ?? "The lab"} onDone={load} />
+                )}
 
                 {/* Results */}
                 {hasResults && (

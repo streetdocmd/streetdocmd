@@ -173,7 +173,9 @@ export default function FindingProviderPage({ params }: { params: { id: string }
   const windowMs = offer ? Math.max(1, Date.parse(offer.expires_at) - Date.parse(offer.sent_at)) : 0;
   const leftMs = offer ? Math.max(0, Date.parse(offer.expires_at) - now) : 0;
   const leftS = Math.ceil(leftMs / 1000);
-  const mins = Math.floor(leftS / 60);
+  // h:mm:ss once a provider has been given more than an hour
+  const hours = Math.floor(leftS / 3600);
+  const mins = hours ? String(Math.floor((leftS % 3600) / 60)).padStart(2, "0") : Math.floor(leftS / 60);
   const secs = String(leftS % 60).padStart(2, "0");
   const circumference = 452;
   const who = offer?.provider_first_name ? `${offer.is_doctor ? "Dr. " : ""}${offer.provider_first_name}` : null;
@@ -207,7 +209,7 @@ export default function FindingProviderPage({ params }: { params: { id: string }
           <div className="absolute inset-0 grid place-items-center">
             {offer ? (
               <div>
-                <b className="block text-[30px] text-navy tabular-nums">{mins}:{secs}</b>
+                <b className="block text-[30px] text-navy tabular-nums">{hours ? `${hours}:` : ""}{mins}:{secs}</b>
                 <small className="text-ds-2xs font-bold uppercase tracking-[0.06em] text-muted">to accept</small>
               </div>
             ) : (
@@ -219,7 +221,9 @@ export default function FindingProviderPage({ params }: { params: { id: string }
         <h1 className="mt-7 text-ds-xl font-bold text-navy">{who ? `Waiting for ${who}` : "Finding your provider"}</h1>
         <p className="mt-2.5 max-w-[300px] text-ds-sm text-muted">
           {who
-            ? "Each provider has 2 minutes to accept. If they decline, we offer the next nearest available provider so you are never left waiting."
+            ? windowMs > 5 * 60_000
+              ? "If they don't accept in time, you can choose another provider or ask for the nearest available one."
+              : "Each provider has 2 minutes to accept. If they decline, we offer the next nearest available provider so you are never left waiting."
             : "We're matching you with the nearest available healthcare professional. This usually takes under a minute."}
         </p>
         {who && offer && (

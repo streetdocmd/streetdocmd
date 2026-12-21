@@ -11,6 +11,8 @@ export default function DispatchScreen() {
   const [provider, setProvider] = useState<any>(null);
   const [activeBooking, setActiveBooking] = useState<any>(null);
   const locationInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Offers already shown, so a reopened or extended offer doesn't pop up twice
+  const shownOffers = useRef(new Set<string>());
 
   useEffect(() => {
     loadProvider();
@@ -32,6 +34,7 @@ export default function DispatchScreen() {
       setAvailable(data.available);
       checkForActiveBooking(data.id);
       subscribeToDispatch(data.id);
+      checkForOpenOffers(data.id);
     }
   }
 
@@ -73,7 +76,23 @@ export default function DispatchScreen() {
       .subscribe();
   }
 
+  // Offers that are still open when the app opens: a request that was sent
+  // again or given more time (migrations 083 and 084) can stay open for hours
+  async function checkForOpenOffers(providerId: string) {
+    const { data } = await supabase
+      .from("dispatch_queue")
+      .select("id, booking_id, sent_at, expires_at")
+      .eq("provider_id", providerId)
+      .is("response", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("sent_at", { ascending: false })
+      .limit(1);
+    if (data?.[0]) showBookingRequest(data[0]);
+  }
+
   async function showBookingRequest(dispatch: any) {
+    if (shownOffers.current.has(dispatch.id)) return;
+    shownOffers.current.add(dispatch.id);
     const { data: booking } = await supabase
       .from("bookings")
       .select("*, users!patient_id(name)")
@@ -85,10 +104,13 @@ export default function DispatchScreen() {
     const expiresIn = Math.round(
       (new Date(dispatch.expires_at).getTime() - Date.now()) / 1000
     );
+    const deadline = expiresIn > 300
+      ? `You have until ${new Date(dispatch.expires_at).toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })} to accept.`
+      : `You have ${expiresIn} seconds to accept.`;
 
     Alert.alert(
       "New Booking Request",
-      `Service: ${SERVICE_LABELS[booking.service_type as keyof typeof SERVICE_LABELS]}\nPatient: ${booking.users?.name}\nFee: ${formatNaira(booking.net_payout)} (your payout)\n\nYou have ${expiresIn} seconds to accept.`,
+      `Service: ${SERVICE_LABELS[booking.service_type as keyof typeof SERVICE_LABELS]}\nPatient: ${booking.users?.name}\nFee: ${formatNaira(booking.net_payout)} (your payout)\n\n${deadline}`,
       [
         {
           text: "Decline",

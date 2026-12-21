@@ -7,6 +7,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import LiveRefresh from "@/components/ui/LiveRefresh";
 import GiveMoreTime from "@/components/ui/GiveMoreTime";
+import ReopenBooking from "@/components/ui/ReopenBooking";
 
 export const dynamic = "force-dynamic";
 
@@ -107,6 +108,12 @@ export default async function BookingDetailPage({ params }: { params: { id: stri
     ["Cancelled", b.cancelled_at],
   ].filter(([, t]) => t) as [string, string][];
   const requested = b.targeted_provider_id ?? b.preferred_provider_id;
+  // Ran out of time with nobody accepting, paid and not refunded: can be sent again (migration 084)
+  const canReopen = b.status === "provider_declined"
+    || (b.status === "cancelled" && ["successful", "paid"].includes(b.payment_status) && !b.refund_status && !b.provider_id);
+  const lastOffered = dispatch.length ? dispatch[dispatch.length - 1].provider_id : null;
+  const reopenProviders = Array.from(new Set([requested, ...dispatch.map(d => d.provider_id).reverse()].filter(Boolean)))
+    .map(id => providers.get(id as string) as any).filter(Boolean).map(p => ({ id: p.id, name: p.name }));
 
   return (
     <div className="max-w-5xl">
@@ -216,6 +223,12 @@ export default async function BookingDetailPage({ params }: { params: { id: stri
             </div>
           )}
         </Section>
+
+        {canReopen && reopenProviders.length > 0 && (
+          <Section title="Send again" className="lg:col-span-2">
+            <ReopenBooking bookingId={b.id} providers={reopenProviders} defaultProviderId={requested ?? lastOffered} />
+          </Section>
+        )}
 
         <Section title="Dispatch history">
           {dispatch.length === 0 ? (

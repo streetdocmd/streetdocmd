@@ -5,6 +5,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { supabase } from "../../lib/supabase";
+import { AskAgain, GiveMoreTime } from "../../components/MoreTime";
 import { formatNaira, SERVICE_LABELS, BOOKING_STATUS_LABELS } from "@streetdocmd/shared";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -145,6 +146,10 @@ export default function BookingsScreen() {
             {b.status === "provider_declined" && (
               <Text style={styles.declinedNote}>The provider you requested wasn't able to accept this booking.</Text>
             )}
+            {b.status === "paid" && (
+              <GiveMoreTime kind="booking" id={b.id} who={b.targeted_provider_id ? "Your provider" : "The provider"}
+                onDone={() => loadBookings(true)} />
+            )}
 
             <View style={styles.cardBottom}>
               <Text style={styles.fee}>{formatNaira(b.fee)}</Text>
@@ -212,6 +217,7 @@ export default function BookingsScreen() {
                 <TouchableOpacity style={styles.searchNearestBtn} onPress={() => searchNearest(b.id)}>
                   <Text style={styles.searchNearestBtnText}>Search nearest available</Text>
                 </TouchableOpacity>
+                <AskAgain bookingId={b.id} onDone={() => loadBookings(true)} />
               </View>
             )}
           </TouchableOpacity>
