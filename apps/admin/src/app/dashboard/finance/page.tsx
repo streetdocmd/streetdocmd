@@ -10,6 +10,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
 import PaymentExceptionActions from "./PaymentExceptionActions";
+import AutoPayoutsToggle from "./AutoPayoutsToggle";
 import { Legend, StreamBars, type ChartPoint } from "./FinanceCharts";
 import { STREAMS, VIZ_CSS, type StreamKey } from "./streams";
 
@@ -71,13 +72,16 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
 export default async function FinancePage({ searchParams }: { searchParams: { range?: string } }) {
   const range: RangeKey = rangeKey(searchParams.range);
   const { since, prevSince } = rangeBounds(range);
-  const [{ ledger, pendingWithdrawals, inFlight, walletTotal }, { data: refundsDue }] = await Promise.all([
+  const [{ ledger, pendingWithdrawals, inFlight, walletTotal }, { data: refundsDue }, { data: payoutCfg }] = await Promise.all([
     getFinancials(),
     // Charges we couldn't apply: late, repeated or wrong amount (migration 085)
     createAdminSupabase().from("payment_exceptions")
       .select("id, reference, amount, kind, record_id, customer_email, reason, created_at, users!patient_id(name)")
       .eq("status", "refund_due").order("created_at", { ascending: false }),
+    createAdminSupabase().from("payout_config").select("key, value").in("key", ["auto_payouts_enabled", "paused_reason", "min_amount"]),
   ]);
+  const payoutSetting = Object.fromEntries((payoutCfg ?? []).map((r: any) => [r.key, r.value])) as Record<string, string | null>;
+  const autoPayouts = payoutSetting.auto_payouts_enabled === "true";
 
   const inRange = (r: LedgerRow) => !since || new Date(r.at) >= since;
   const rows = ledger.filter(inRange);
@@ -160,6 +164,23 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
           </Link>
         ))}
       </nav>
+
+      {/* Automatic payouts (migration 086) */}
+      <section className="card mb-4 flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="auto-payouts-heading">
+        <div>
+          <h2 id="auto-payouts-heading" className="text-sm font-semibold text-gray-900">
+            Automatic payouts: <span className={autoPayouts ? "text-green-700" : "text-gray-500"}>{autoPayouts ? "On" : "Off"}</span>
+          </h2>
+          <p className="mt-0.5 max-w-2xl text-xs text-gray-500">
+            Every hour, each provider&apos;s earnings from completed visits (from {formatNaira(Number(payoutSetting.min_amount ?? 1000))} up) go to their bank through Paystack.
+            StreetdocMD&apos;s commission stays in the Paystack balance.
+          </p>
+          {!autoPayouts && payoutSetting.paused_reason && (
+            <p className="mt-1.5 text-xs font-medium text-red-600">Switched off automatically: {payoutSetting.paused_reason}</p>
+          )}
+        </div>
+        <AutoPayoutsToggle enabled={autoPayouts} />
+      </section>
 
       {(refundsDue ?? []).length > 0 && (
         <section className="card mb-4 border-red-200" aria-labelledby="refunds-due-heading">
