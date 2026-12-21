@@ -9,6 +9,7 @@ import {
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
+import PaymentExceptionActions from "./PaymentExceptionActions";
 import { Legend, StreamBars, type ChartPoint } from "./FinanceCharts";
 import { STREAMS, VIZ_CSS, type StreamKey } from "./streams";
 
@@ -70,7 +71,13 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
 export default async function FinancePage({ searchParams }: { searchParams: { range?: string } }) {
   const range: RangeKey = rangeKey(searchParams.range);
   const { since, prevSince } = rangeBounds(range);
-  const { ledger, pendingWithdrawals, inFlight, walletTotal } = await getFinancials();
+  const [{ ledger, pendingWithdrawals, inFlight, walletTotal }, { data: refundsDue }] = await Promise.all([
+    getFinancials(),
+    // Charges we couldn't apply: late, repeated or wrong amount (migration 085)
+    createAdminSupabase().from("payment_exceptions")
+      .select("id, reference, amount, kind, record_id, customer_email, reason, created_at, users!patient_id(name)")
+      .eq("status", "refund_due").order("created_at", { ascending: false }),
+  ]);
 
   const inRange = (r: LedgerRow) => !since || new Date(r.at) >= since;
   const rows = ledger.filter(inRange);
@@ -153,6 +160,49 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
           </Link>
         ))}
       </nav>
+
+      {(refundsDue ?? []).length > 0 && (
+        <section className="card mb-4 border-red-200" aria-labelledby="refunds-due-heading">
+          <div className="border-b border-gray-100 px-5 py-4">
+            <h2 id="refunds-due-heading" className="text-sm font-semibold text-red-700">
+              Payments to refund <span className="ml-1 text-xs font-normal text-gray-400">({refundsDue!.length})</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-gray-500">
+              Patients were charged, but the payment couldn&apos;t be applied. Refund each one from the transaction in Paystack (search the reference), then mark it here.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="table-base">
+              <thead><tr><th>Patient</th><th>Amount</th><th>Why</th><th>Paystack reference</th><th>When</th><th></th></tr></thead>
+              <tbody>
+                {refundsDue!.map((x: any) => {
+                  const who = (Array.isArray(x.users) ? x.users[0] : x.users)?.name ?? x.customer_email ?? "Unknown";
+                  const href = x.kind === "booking" && x.record_id ? `/dashboard/bookings/${x.record_id}`
+                    : x.kind === "investigation_order" ? "/dashboard/labs" : x.kind === "prescription_order" ? "/dashboard/pharmacy" : null;
+                  return (
+                    <tr key={x.id}>
+                      <td className="font-medium text-gray-900">
+                        {who}
+                        {x.customer_email && who !== x.customer_email && <span className="block text-xs font-normal text-gray-500">{x.customer_email}</span>}
+                      </td>
+                      <td className="whitespace-nowrap font-medium text-gray-900">{formatNaira(Number(x.amount))}</td>
+                      <td className="min-w-[220px] text-gray-700">
+                        {x.reason}
+                        {href && <Link href={href} className="block text-xs font-semibold text-blue-brand hover:underline">Open the {x.kind === "booking" ? "visit" : "order"}</Link>}
+                      </td>
+                      <td className="font-mono text-xs text-gray-600">{x.reference}</td>
+                      <td className="whitespace-nowrap text-gray-500">
+                        {new Date(x.created_at).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" })}
+                      </td>
+                      <td><PaymentExceptionActions id={x.id} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Revenue only */}
       <section className="card mb-4 p-5" aria-labelledby="revenue-heading">

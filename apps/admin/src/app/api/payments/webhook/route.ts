@@ -46,17 +46,23 @@ export async function POST(req: NextRequest) {
     const { amount, metadata } = event.data as { amount: number; metadata?: Record<string, unknown> };
     const paidNaira = amount / 100;
     const admin = createAdminSupabase();
+    const charge: Charge = {
+      reference: String((event.data as any).reference ?? ""),
+      amount: paidNaira,
+      email: (event.data as any).customer?.email ?? null,
+    };
 
     if (metadata?.type === "prescription_order" && metadata.order_id) {
-      await confirmPrescriptionOrder(admin, String(metadata.order_id), paidNaira);
+      await confirmPrescriptionOrder(admin, String(metadata.order_id), charge);
     } else if (metadata?.type === "investigation_order" && Array.isArray(metadata.order_ids) && metadata.order_ids.length > 1) {
-      await confirmSplitInvestigationOrder(admin, (metadata.order_ids as unknown[]).map(String), paidNaira, String((event.data as any).reference ?? ""));
+      await confirmSplitInvestigationOrder(admin, (metadata.order_ids as unknown[]).map(String), charge);
     } else if (metadata?.type === "investigation_order" && metadata.order_id) {
-      await confirmInvestigationOrder(admin, String(metadata.order_id), paidNaira, String((event.data as any).reference ?? ""));
+      await confirmInvestigationOrder(admin, String(metadata.order_id), charge);
     } else if (metadata?.booking_id) {
-      await confirmBooking(admin, String(metadata.booking_id), paidNaira);
+      await confirmBooking(admin, String(metadata.booking_id), charge);
     } else {
       console.warn("[payments/webhook] charge.success with unrecognized metadata shape", metadata);
+      await flag(admin, charge, "unknown", null, null, "Payment didn't say what it was for");
     }
 
     return NextResponse.json({ received: true });
@@ -89,99 +95,171 @@ async function settleTransfer(admin: ReturnType<typeof createAdminSupabase>, kin
     .eq("id", w.id);
 }
 
-async function confirmBooking(admin: ReturnType<typeof createAdminSupabase>, bookingId: string, paidNaira: number) {
+type Admin = ReturnType<typeof createAdminSupabase>;
+type Charge = { reference: string; amount: number; email: string | null };
+type Kind = "booking" | "prescription_order" | "investigation_order" | "unknown";
+
+const naira = (n: number) => `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+const STATUS_WORDS: Record<string, string> = {
+  expired: "expired", cancelled: "cancelled", provider_declined: "declined by the provider",
+};
+
+/**
+ * A charge went through but we couldn't apply it, so the patient needs a
+ * refund (migration 085). Recorded once per Paystack reference; admins are
+ * alerted and it's listed on the Finance page until someone deals with it.
+ */
+async function flag(admin: Admin, charge: Charge, kind: Kind, recordId: string | null, patientId: string | null, reason: string) {
+  console.warn(`[payments/webhook] ${kind} ${recordId ?? "?"}: ${reason} (${charge.reference}, ${naira(charge.amount)})`);
+  if (!charge.reference) return;
+  const { error } = await admin.rpc("record_payment_exception", {
+    p_reference: charge.reference, p_amount: charge.amount, p_kind: kind, p_record: recordId,
+    p_patient: patientId, p_email: charge.email, p_reason: reason,
+  });
+  if (error) console.error("[payments/webhook] failed to record payment exception", error);
+}
+
+/** Why an already-settled booking or order can't take this charge, or null for a repeat of the charge that paid it. */
+function lateReason(status: string, paidRef: string | null, ref: string, alreadyPaid: boolean, what: string) {
+  if (paidRef && paidRef === ref) return null; // Paystack sent the same charge again
+  if (alreadyPaid) {
+    return paidRef
+      ? `Paid a second time for a ${what} that was already paid`
+      : `Paid again for a ${what} that was already paid. Check it isn't the original payment before refunding`;
+  }
+  return `Paid after the ${what} was ${STATUS_WORDS[status] ?? status.replace(/_/g, " ")}`;
+}
+
+async function confirmBooking(admin: Admin, bookingId: string, charge: Charge) {
   const { data: booking, error: fetchError } = await admin
     .from("bookings")
     .select("*") // fee, status and (after migration 056) service_charge
     .eq("id", bookingId)
-    .single();
+    .maybeSingle();
 
   if (fetchError) {
     console.error(`[payments/webhook] failed to look up booking ${bookingId}`, fetchError);
     return;
   }
+  if (!booking) {
+    await flag(admin, charge, "booking", null, null, "Paid for a visit we can't find");
+    return;
+  }
 
-  // Not found, or not awaiting payment (already paid, expired, cancelled) — no-op.
-  // This is the idempotency guard: a duplicate webhook delivery finds status
-  // already flipped and does nothing.
-  if (!booking || booking.status !== "pending_payment") return;
+  // Not awaiting payment: either Paystack repeating the charge that paid it
+  // (ignore), or money for a booking that has moved on (refund it)
+  if (booking.status !== "pending_payment") {
+    const reason = lateReason(booking.status, booking.payment_reference, charge.reference,
+      ["successful", "paid"].includes(booking.payment_status), "visit");
+    if (reason) await flag(admin, charge, "booking", booking.id, booking.patient_id, reason);
+    return;
+  }
 
   // Patients pay the fee plus the service charge (migration 056; 0 for older bookings)
   const expected = Number(booking.fee) + Number(booking.service_charge ?? 0);
-  if (paidNaira !== expected) {
-    // Amount mismatch — do not confirm. Leave at pending_payment; it'll either
-    // get a correct follow-up webhook or expire and show up for admin review.
-    console.warn(`[payments/webhook] amount mismatch for booking ${bookingId}: paid ₦${paidNaira}, expected ₦${expected}`);
+  if (charge.amount !== expected) {
+    // Not confirmed: the booking stays unpaid and the charge is refunded
+    await flag(admin, charge, "booking", booking.id, booking.patient_id,
+      `Paid ${naira(charge.amount)} for a visit that costs ${naira(expected)}`);
     return;
   }
 
   // Guarded by status = 'pending_payment': this is the compare-and-swap that
   // prevents a race with a concurrent duplicate delivery, and is what fires
   // the bookings_initial_dispatch trigger (AFTER UPDATE ... WHEN status -> paid).
-  const { error: updateError } = await admin
+  const { data: updated, error: updateError } = await admin
     .from("bookings")
-    .update({ status: "paid", payment_status: "successful" })
+    .update({ status: "paid", payment_status: "successful", payment_reference: charge.reference || null })
     .eq("id", bookingId)
-    .eq("status", "pending_payment");
+    .eq("status", "pending_payment")
+    .select("id");
 
   if (updateError) {
     console.error(`[payments/webhook] failed to mark booking ${bookingId} as paid`, updateError);
+  } else if (!updated?.length) {
+    // Something else settled it a moment ago: same check as above
+    const { data: now } = await admin.from("bookings").select("status, payment_status, payment_reference").eq("id", bookingId).maybeSingle();
+    const reason = now && lateReason(now.status, now.payment_reference, charge.reference, ["successful", "paid"].includes(now.payment_status), "visit");
+    if (reason) await flag(admin, charge, "booking", bookingId, booking.patient_id, reason);
   }
 }
 
-async function confirmPrescriptionOrder(admin: ReturnType<typeof createAdminSupabase>, orderId: string, paidNaira: number) {
+async function confirmPrescriptionOrder(admin: Admin, orderId: string, charge: Charge) {
   const { data: order, error: fetchError } = await admin
     .from("prescription_orders")
-    .select("total_amount, status")
+    .select("total_amount, status, payment_status, payment_reference, patient_id")
     .eq("id", orderId)
-    .single();
+    .maybeSingle();
 
   if (fetchError) {
     console.error(`[payments/webhook] failed to look up prescription order ${orderId}`, fetchError);
     return;
   }
-
-  if (!order || order.status !== "pending_payment") return;
-  if (paidNaira !== order.total_amount) {
-    console.warn(`[payments/webhook] amount mismatch for order ${orderId}: paid ₦${paidNaira}, expected ₦${order.total_amount}`);
+  if (!order) {
+    await flag(admin, charge, "prescription_order", null, null, "Paid for a pharmacy order we can't find");
+    return;
+  }
+  if (order.status !== "pending_payment") {
+    const reason = lateReason(order.status, order.payment_reference, charge.reference, order.payment_status === "paid", "pharmacy order");
+    if (reason) await flag(admin, charge, "prescription_order", orderId, order.patient_id, reason);
+    return;
+  }
+  if (charge.amount !== Number(order.total_amount)) {
+    await flag(admin, charge, "prescription_order", orderId, order.patient_id,
+      `Paid ${naira(charge.amount)} for a pharmacy order that costs ${naira(Number(order.total_amount))}`);
     return;
   }
 
-  const { error: updateError } = await admin
+  const { data: updated, error: updateError } = await admin
     .from("prescription_orders")
-    .update({ status: "confirmed", payment_status: "paid" })
+    .update({ status: "confirmed", payment_status: "paid", payment_reference: charge.reference || null })
     .eq("id", orderId)
-    .eq("status", "pending_payment");
+    .eq("status", "pending_payment")
+    .select("id");
 
   if (updateError) {
     console.error(`[payments/webhook] failed to confirm prescription order ${orderId}`, updateError);
+  } else if (!updated?.length) {
+    const { data: now } = await admin.from("prescription_orders").select("status, payment_status, payment_reference").eq("id", orderId).maybeSingle();
+    const reason = now && lateReason(now.status, now.payment_reference, charge.reference, now.payment_status === "paid", "pharmacy order");
+    if (reason) await flag(admin, charge, "prescription_order", orderId, order.patient_id, reason);
   }
 }
 
 // Lab tests (migration 067). investigation_confirm_payment() is idempotent:
 // a repeated webhook for a paid order does nothing, and only an amount equal
 // to the order total confirms it. It then asks the lab chosen at checkout.
-async function confirmInvestigationOrder(admin: ReturnType<typeof createAdminSupabase>, orderId: string, paidNaira: number, reference: string) {
+// Anything it can't apply is recorded for a refund.
+async function confirmInvestigationOrder(admin: Admin, orderId: string, charge: Charge, amount = charge.amount) {
   const { data, error } = await admin.rpc("investigation_confirm_payment", {
-    p_order: orderId, p_amount: paidNaira, p_reference: reference,
+    p_order: orderId, p_amount: amount, p_reference: charge.reference,
   });
   if (error) {
     console.error(`[payments/webhook] failed to confirm investigation order ${orderId}`, error);
-  } else if (data !== "ok" && data !== "already_paid") {
-    console.warn(`[payments/webhook] investigation order ${orderId} not confirmed: ${data}`);
+    return;
   }
+  if (data === "ok") return;
+
+  const { data: order } = await admin.from("investigation_orders")
+    .select("status, payment_reference, patient_id, total_amount").eq("id", orderId).maybeSingle();
+  let reason: string | null;
+  if (data === "not_found" || !order) reason = "Paid for a lab order we can't find";
+  else if (data === "already_paid") reason = lateReason(order.status, order.payment_reference, charge.reference, true, "lab order");
+  else if (data === "amount_mismatch") reason = `Paid ${naira(charge.amount)} for a lab order that costs ${naira(Number(order.total_amount ?? 0))}`;
+  else reason = lateReason(String(data).replace(/^bad_state:/, ""), order.payment_reference, charge.reference, false, "lab order");
+  if (reason) await flag(admin, charge, "investigation_order", order ? orderId : null, order?.patient_id ?? null, reason);
 }
 
 // One payment for an order split between labs (migration 073). Each part is
 // confirmed for its own total, but only when the amount paid is exactly the
-// sum of the parts; otherwise nothing is confirmed and the mismatch is logged
-// on the first part.
-async function confirmSplitInvestigationOrder(admin: ReturnType<typeof createAdminSupabase>, orderIds: string[], paidNaira: number, reference: string) {
+// sum of the parts; otherwise nothing is confirmed and the charge is recorded
+// for a refund against the first part.
+async function confirmSplitInvestigationOrder(admin: Admin, orderIds: string[], charge: Charge) {
   const { data: parts } = await admin.from("investigation_orders").select("id, total_amount").in("id", orderIds);
   const sum = (parts ?? []).reduce((a, p: any) => a + Number(p.total_amount ?? 0), 0);
-  if ((parts ?? []).length !== orderIds.length || Math.round(sum * 100) !== Math.round(paidNaira * 100)) {
-    await confirmInvestigationOrder(admin, orderIds[0], paidNaira, reference);
+  if ((parts ?? []).length !== orderIds.length || Math.round(sum * 100) !== Math.round(charge.amount * 100)) {
+    await confirmInvestigationOrder(admin, orderIds[0], charge);
     return;
   }
-  for (const p of parts as any[]) await confirmInvestigationOrder(admin, p.id, Number(p.total_amount), reference);
+  for (const p of parts as any[]) await confirmInvestigationOrder(admin, p.id, charge, Number(p.total_amount));
 }
