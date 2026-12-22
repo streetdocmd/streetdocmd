@@ -1,4 +1,5 @@
 "use client";
+import { ageInMonths, vitalsComplete, vitalsRule } from "@/lib/vital-ranges";
 
 type Props = {
   noteData: Record<string, any>;
@@ -8,11 +9,13 @@ type Props = {
   submitting: boolean;
   submitError?: string | null;
   onBack: () => void;
+  /** The patient's date of birth: which vitals are required depends on age */
+  dob?: string | null;
 };
 
 type SectionCheck = { label: string; complete: boolean; required: boolean };
 
-function checkComplete(noteData: Record<string, any>, vitalsData: Record<string, any>, diagnosesData: any[]): SectionCheck[] {
+function checkComplete(noteData: Record<string, any>, vitalsData: Record<string, any>, diagnosesData: any[], dob?: string | null): SectionCheck[] {
   return [
     { label: "Patient Biodata & Attendance", complete: !!(noteData.people_in_attendance?.selected?.length), required: true },
     { label: "Presenting Complaints", complete: !!(noteData.presenting_complaints?.length && noteData.presenting_complaints[0]?.description), required: true },
@@ -22,7 +25,7 @@ function checkComplete(noteData: Record<string, any>, vitalsData: Record<string,
     { label: "Social History", complete: !!(noteData.social_history && Object.values(noteData.social_history).some(v => v)), required: false },
     { label: "Allergies", complete: !!(noteData.allergies_note), required: false },
     { label: "General Examination", complete: !!(noteData.general_examination?.selected?.length), required: false },
-    { label: "Vitals", complete: !!(vitalsData.bp_systolic && vitalsData.bp_diastolic && vitalsData.pulse_rate), required: true },
+    { label: "Vitals", complete: vitalsComplete(vitalsData, vitalsRule(ageInMonths(dob))), required: true },
     { label: "Systemic Examination", complete: !!(noteData.systemic_examinations && Object.keys(noteData.systemic_examinations).length > 0), required: false },
     { label: "Diagnosis", complete: !!(diagnosesData.length > 0 && diagnosesData[0]?.clinical_description), required: true },
     { label: "Interventions", complete: !!(noteData.interventions && Object.values(noteData.interventions).some(v => v)), required: false },
@@ -31,8 +34,8 @@ function checkComplete(noteData: Record<string, any>, vitalsData: Record<string,
   ];
 }
 
-export default function SubmissionReview({ noteData, vitalsData, diagnosesData, onSubmit, submitting, submitError, onBack }: Props) {
-  const sections = checkComplete(noteData, vitalsData, diagnosesData);
+export default function SubmissionReview({ noteData, vitalsData, diagnosesData, onSubmit, submitting, submitError, onBack, dob }: Props) {
+  const sections = checkComplete(noteData, vitalsData, diagnosesData, dob);
   const requiredMissing = sections.filter(s => s.required && !s.complete);
   const canSubmit = requiredMissing.length === 0;
 

@@ -185,13 +185,13 @@ export default function ClinicalNoteClient({
       case 6:  return <Step6SocialHistory value={noteData.social_history} onChange={v => updateField("social_history", v)} />;
       case 7:  return <Step7Allergies patient={patient} value={noteData.allergies_note} onChange={v => updateField("allergies_note", v)} />;
       case 8:  return <Step8GeneralExamination value={noteData.general_examination} onChange={v => updateField("general_examination", v)} />;
-      case 9:  return <Step9Vitals value={vitalsData} onChange={setVitalsData} />;
+      case 9:  return <Step9Vitals value={vitalsData} onChange={setVitalsData} dob={patient?.dob} />;
       case 10: return <Step10SystemicExamination value={noteData.systemic_examinations} onChange={v => updateField("systemic_examinations", v)} />;
       case 11: return <Step11DiagnosisSearch noteId={noteId} providerId={provider.id} patientId={patient?.id} value={diagnosesData} onChange={setDiagnosesData} />;
       case 12: return <Step12Interventions value={noteData.interventions} onChange={v => updateField("interventions", v)} />;
       case 13: return <Step13Recommendations bookingId={bookingId} patientId={patient?.id ?? ""} providerId={provider.id} serviceType={serviceType} value={noteData.recommendations} onChange={v => updateField("recommendations", v)} />;
       case 14: return <Step14FollowUp noteId={noteId} patientId={patient?.id} value={{ date: noteData.follow_up_date, safeguarding: noteData.safeguarding_flag, type: followUpType as any, reason: followUpReason }} onChange={v => { updateField("follow_up_date", v.date); updateField("safeguarding_flag", v.safeguarding); setFollowUpType(v.type); setFollowUpReason(v.reason); }} />;
-      case 15: return <SubmissionReview noteData={noteData} vitalsData={vitalsData} diagnosesData={diagnosesData} onSubmit={handleSubmit} submitting={submitting} submitError={submitError} onBack={() => setStep(14)} />;
+      case 15: return <SubmissionReview dob={patient?.dob} noteData={noteData} vitalsData={vitalsData} diagnosesData={diagnosesData} onSubmit={handleSubmit} submitting={submitting} submitError={submitError} onBack={() => setStep(14)} />;
     }
   };
 

@@ -1,13 +1,11 @@
 "use client";
 import { useState } from "react";
+import { formatAge } from "@/lib/vital-ranges";
 
 const ATTENDANCE_OPTIONS = ["Patient Only", "Spouse", "Child", "Parent", "Caregiver", "Other"];
 
-function calcAge(dob: string | null): string {
-  if (!dob) return "Unknown";
-  const diff = Date.now() - new Date(dob).getTime();
-  return Math.floor(diff / (365.25 * 24 * 3600 * 1000)) + " yrs";
-}
+// Babies show in weeks or months rather than "0 yrs"
+const calcAge = formatAge;
 
 export default function Step1PatientBiodata({
   patient, value, onChange,

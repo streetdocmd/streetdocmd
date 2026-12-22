@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ageBand, ageInMonths, formatAge, isOutOfRange, isRequiredVital, rangeFor, requiredVitalsText, vitalsRule, type AgeBand, type VitalsRule } from "@/lib/vital-ranges";
 
 type VitalsData = {
   bp_systolic: string; bp_diastolic: string;
@@ -9,37 +10,26 @@ type VitalsData = {
   weight: string; height: string;
 };
 
-function isFlagged(field: string, value: string, unit?: string): boolean {
-  const n = parseFloat(value);
-  if (isNaN(n)) return false;
-  switch (field) {
-    case "bp_systolic": return n > 140 || n < 90;
-    case "bp_diastolic": return n > 90 || n < 60;
-    case "pulse_rate": return n < 60 || n > 100;
-    case "temperature":
-      if (unit === "F") return n > 99.5 || n < 96.8;
-      return n > 37.5 || n < 36.0;
-    case "spo2": return n < 94;
-    case "respiratory_rate": return n < 12 || n > 20;
-  }
-  return false;
-}
-
 function FlagIcon() {
-  return <span className="text-red-500 ml-1" title="Outside normal range">⚠</span>;
+  return <span className="text-red-500 ml-1" title="Outside the normal range for this age">⚠</span>;
 }
 
 function VitalInput({
-  label, field, value, unit, onChange, placeholder, type = "number", min, max,
+  label, field, value, unit, onChange, placeholder, type = "number", min, max, band, rule,
 }: {
   label: string; field: string; value: string; unit?: string;
   onChange: (v: string) => void; placeholder?: string;
   type?: string; min?: number; max?: number;
+  band: AgeBand; rule: VitalsRule;
 }) {
-  const flagged = isFlagged(field, value, unit);
+  const flagged = isOutOfRange(field, value, band, unit);
+  const range = rangeFor(field, band, unit);
+  const required = isRequiredVital(field, rule);
   return (
     <div>
-      <label className="text-sm text-muted">{label}</label>
+      <label className="text-sm text-muted">
+        {label}{required && <span className="text-red-500"> *</span>}
+      </label>
       <div className="flex items-center mt-1">
         <input
           type={type}
@@ -47,20 +37,33 @@ function VitalInput({
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-required={required}
           className={`w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent ${flagged ? "border-red-500 focus:ring-red-400" : "border-line"}`}
         />
         {flagged && <FlagIcon />}
       </div>
-      {flagged && <p className="text-xs text-red-500 mt-0.5">Outside normal range</p>}
+      {flagged && range && (
+        <p className="text-xs text-red-500 mt-0.5">Outside the normal range for a{/^[aeiou]/.test(band.label) ? "n" : ""} {band.label}: {range.min}–{range.max}</p>
+      )}
     </div>
   );
 }
 
-export default function Step9Vitals({ value, onChange }: {
+export default function Step9Vitals({ value, onChange, dob }: {
   value: Partial<VitalsData>;
   onChange: (v: Partial<VitalsData>) => void;
+  /** The patient's date of birth: ranges and required fields depend on age */
+  dob?: string | null;
 }) {
   const [data, setData] = useState<Partial<VitalsData>>(value ?? { temp_unit: "C", pulse_rhythm: "Regular" });
+  const months = ageInMonths(dob);
+  const band = ageBand(months);
+  const rule = vitalsRule(months);
+  const v = { band, rule };
+  const placeholderFor = (field: string, adult: string) => {
+    const r = rangeFor(field, band);
+    return band.child && r ? `e.g. ${Math.round((r.min + r.max) / 2)}` : adult;
+  };
 
   const set = (field: keyof VitalsData, val: string) => {
     const next = { ...data, [field]: val };
@@ -79,19 +82,24 @@ export default function Step9Vitals({ value, onChange }: {
     <div className="space-y-4">
       <div>
         <h2 className="text-ds-lg font-bold text-navy">Step 9 — Vitals</h2>
-        <p className="text-sm text-muted mt-0.5">Blood pressure and pulse rate are required <span className="text-red-500">*</span></p>
+        <p className="text-sm text-muted mt-0.5">{requiredVitalsText(rule)} <span className="text-red-500">*</span></p>
+        {months !== null && (
+          <p className="mt-1.5 inline-block rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-medium text-navy">
+            Patient is {formatAge(dob)} old. Readings are checked against the normal range for a{/^[aeiou]/.test(band.label) ? "n" : ""} {band.label}.
+          </p>
+        )}
       </div>
 
       {/* Blood Pressure */}
       <div className="card p-4 space-y-2">
-        <p className="text-sm font-semibold text-ink">Blood Pressure</p>
+        <p className="text-sm font-semibold text-ink">Blood Pressure{rule === "child" && <span className="ml-1 font-normal text-muted">(optional for children)</span>}</p>
         <div className="flex items-center gap-2">
           <div className="flex-1">
-            <VitalInput label="Systolic (mmHg)" field="bp_systolic" value={data.bp_systolic ?? ""} onChange={v => set("bp_systolic", v)} placeholder="e.g. 120" />
+            <VitalInput {...v} label="Systolic (mmHg)" field="bp_systolic" value={data.bp_systolic ?? ""} onChange={v => set("bp_systolic", v)} placeholder={placeholderFor("bp_systolic", "e.g. 120")} />
           </div>
           <span className="text-2xl text-line mt-5 font-light">/</span>
           <div className="flex-1">
-            <VitalInput label="Diastolic (mmHg)" field="bp_diastolic" value={data.bp_diastolic ?? ""} onChange={v => set("bp_diastolic", v)} placeholder="e.g. 80" />
+            <VitalInput {...v} label="Diastolic (mmHg)" field="bp_diastolic" value={data.bp_diastolic ?? ""} onChange={v => set("bp_diastolic", v)} placeholder={placeholderFor("bp_diastolic", "e.g. 80")} />
           </div>
         </div>
       </div>
@@ -99,7 +107,7 @@ export default function Step9Vitals({ value, onChange }: {
       {/* Pulse Rate */}
       <div className="card p-4 space-y-3">
         <p className="text-sm font-semibold text-ink">Pulse Rate</p>
-        <VitalInput label="Beats per minute" field="pulse_rate" value={data.pulse_rate ?? ""} onChange={v => set("pulse_rate", v)} placeholder="e.g. 72" />
+        <VitalInput {...v} label="Beats per minute" field="pulse_rate" value={data.pulse_rate ?? ""} onChange={v => set("pulse_rate", v)} placeholder={placeholderFor("pulse_rate", "e.g. 72")} />
         <div>
           <p className="text-xs text-muted mb-1">Rhythm</p>
           <div className="flex gap-2">
@@ -119,7 +127,7 @@ export default function Step9Vitals({ value, onChange }: {
         <p className="text-sm font-semibold text-ink">Temperature</p>
         <div className="flex items-start gap-2">
           <div className="flex-1">
-            <VitalInput label={`Degrees ${data.temp_unit ?? "C"}`} field="temperature" unit={data.temp_unit} value={data.temperature ?? ""} onChange={v => set("temperature", v)} placeholder={data.temp_unit === "F" ? "e.g. 98.6" : "e.g. 37.0"} />
+            <VitalInput {...v} label={`Degrees ${data.temp_unit ?? "C"}`} field="temperature" unit={data.temp_unit} value={data.temperature ?? ""} onChange={v => set("temperature", v)} placeholder={data.temp_unit === "F" ? "e.g. 98.6" : "e.g. 37.0"} />
           </div>
           <div className="mt-5">
             <div className="flex gap-1">
@@ -140,7 +148,7 @@ export default function Step9Vitals({ value, onChange }: {
         <p className="text-sm font-semibold text-ink">Oxygen Saturation (SpO₂)</p>
         <div className="flex items-center gap-2">
           <div className="flex-1">
-            <VitalInput label="%" field="spo2" value={data.spo2 ?? ""} onChange={v => set("spo2", v)} placeholder="e.g. 98" min={0} max={100} />
+            <VitalInput {...v} label="%" field="spo2" value={data.spo2 ?? ""} onChange={v => set("spo2", v)} placeholder="e.g. 98" min={0} max={100} />
           </div>
           <span className="text-muted text-sm mt-5">%</span>
         </div>
@@ -149,7 +157,7 @@ export default function Step9Vitals({ value, onChange }: {
       {/* Respiratory Rate */}
       <div className="card p-4 space-y-2">
         <p className="text-sm font-semibold text-ink">Respiratory Rate</p>
-        <VitalInput label="Breaths per minute" field="respiratory_rate" value={data.respiratory_rate ?? ""} onChange={v => set("respiratory_rate", v)} placeholder="e.g. 16" />
+        <VitalInput {...v} label="Breaths per minute" field="respiratory_rate" value={data.respiratory_rate ?? ""} onChange={v => set("respiratory_rate", v)} placeholder={placeholderFor("respiratory_rate", "e.g. 16")} />
       </div>
 
       {/* Weight & Height */}
