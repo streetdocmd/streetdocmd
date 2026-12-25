@@ -9,6 +9,7 @@ import {
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
+import MarkPaidManuallyButton from "./MarkPaidManuallyButton";
 import PaymentExceptionActions from "./PaymentExceptionActions";
 import AutoPayoutsToggle from "./AutoPayoutsToggle";
 import CopyButton from "@/components/ui/CopyButton";
@@ -367,11 +368,14 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
                       </td>
                       <td className="text-gray-500 whitespace-nowrap">{new Date(w.requested_at).toLocaleDateString("en-NG")}</td>
                       <td className="text-right">
-                        <ApproveWithdrawalButton
-                          id={w.id}
-                          warning={overdrawn ? `This provider's requests (${formatNaira(pendingTotal)}) are more than they've earned. Check before sending.` : null}
-                          summary={`${formatNaira(Number(w.amount))} to ${w.account_name} (${w.bank_name} ${w.account_number})`}
-                        />
+                        <div className="flex flex-col items-end gap-1.5">
+                          <ApproveWithdrawalButton
+                            id={w.id}
+                            warning={overdrawn ? `This provider's requests (${formatNaira(pendingTotal)}) are more than they've earned. Check before sending.` : null}
+                            summary={`${formatNaira(Number(w.amount))} to ${w.account_name} (${w.bank_name} ${w.account_number})`}
+                          />
+                          <MarkPaidManuallyButton id={w.id} summary={`${formatNaira(Number(w.amount))} to ${w.account_name} (${w.bank_name} ${w.account_number})`} />
+                        </div>
                       </td>
                     </tr>
                   );
