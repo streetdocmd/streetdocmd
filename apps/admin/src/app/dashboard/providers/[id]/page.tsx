@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import {
   FileText, Phone, Mail, Star, Stethoscope, CalendarDays, IdCard, TriangleAlert,
   ExternalLink, Signature, RefreshCw, BellRing, ScrollText, MessageSquareText,
+  Landmark,
 } from "lucide-react";
 import { createAdminSupabase } from "@/lib/supabase-server";
 import VerificationActions from "./VerificationActions";
@@ -11,6 +12,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import EmptyState from "@/components/ui/EmptyState";
 import ComingSoonBadge from "@/components/ComingSoonBadge";
+import CopyButton from "@/components/ui/CopyButton";
 import { missingProviderDocs, docLabel } from "@/lib/provider-docs";
 
 export const dynamic = "force-dynamic";
@@ -343,6 +345,28 @@ export default async function ProviderDetailPage({ params }: { params: { id: str
               <span className="inline-flex items-center gap-2"><BellRing size={14} aria-hidden /> Annual re-verification reminders</span>
               <ComingSoonBadge />
             </div>
+          </section>
+
+          {/* Bank details, for paying the provider */}
+          <section className="card p-5">
+            <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+              <Landmark size={16} className="text-gray-400" aria-hidden /> Bank details
+            </h2>
+            {provider.bank_account_number ? (
+              <dl className="mt-3 space-y-2 text-sm">
+                <div className="flex justify-between gap-3"><dt className="text-gray-500">Bank</dt><dd className="font-medium text-gray-900 text-right">{provider.bank_name ?? "—"}</dd></div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-gray-500">Account number</dt>
+                  <dd className="flex items-center gap-2 font-mono font-medium text-gray-900">
+                    {provider.bank_account_number} <CopyButton value={String(provider.bank_account_number)} />
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3"><dt className="text-gray-500">Account name</dt><dd className="font-medium text-gray-900 text-right">{provider.bank_account_name || "—"}</dd></div>
+                <div className="flex justify-between gap-3 border-t border-gray-100 pt-2"><dt className="text-gray-500">Earnings not yet paid</dt><dd className="font-semibold text-gray-900">{formatNaira(Number(provider.wallet_balance ?? 0))}</dd></div>
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-amber-700">No bank details yet. The provider adds them on their profile.</p>
+            )}
           </section>
 
           {/* Agreement */}

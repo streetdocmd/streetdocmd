@@ -11,6 +11,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import ApproveWithdrawalButton from "./ApproveWithdrawalButton";
 import PaymentExceptionActions from "./PaymentExceptionActions";
 import AutoPayoutsToggle from "./AutoPayoutsToggle";
+import CopyButton from "@/components/ui/CopyButton";
 import { Legend, StreamBars, type ChartPoint } from "./FinanceCharts";
 import { STREAMS, VIZ_CSS, type StreamKey } from "./streams";
 
@@ -334,7 +335,7 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
           <div className="overflow-x-auto">
             <table className="table-base">
               <thead>
-                <tr><th>Provider</th><th>Amount</th><th>Wallet balance</th><th>Bank</th><th>Account</th><th>Requested</th><th className="text-right">Action</th></tr>
+                <tr><th>Provider</th><th>Pay to</th><th>Amount</th><th>Wallet balance</th><th>Requested</th><th className="text-right">Action</th></tr>
               </thead>
               <tbody>
                 {pendingWithdrawals.map((w: any) => {
@@ -346,6 +347,14 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
                   return (
                     <tr key={w.id}>
                       <td className="font-medium text-gray-900">{providerName}</td>
+                      <td className="min-w-[190px]">
+                        <span className="block font-medium text-gray-900">{w.account_name || "—"}</span>
+                        <span className="block text-xs text-gray-500">{w.bank_name}</span>
+                        <span className="mt-0.5 flex items-center gap-2">
+                          <span className="font-mono text-sm text-gray-900">{w.account_number}</span>
+                          {w.account_number && <CopyButton value={String(w.account_number)} />}
+                        </span>
+                      </td>
                       <td className="font-medium text-gray-900 whitespace-nowrap">{formatNaira(Number(w.amount))}</td>
                       <td className="whitespace-nowrap">
                         <span className={overdrawn ? "font-semibold text-red-600" : "text-gray-700"}>
@@ -355,10 +364,6 @@ export default async function FinancePage({ searchParams }: { searchParams: { ra
                           <p className="text-xs text-gray-400">{formatNaira(pendingTotal)} pending in total</p>
                         )}
                         {overdrawn && <p className="text-xs text-red-600">Requests exceed earnings</p>}
-                      </td>
-                      <td className="text-gray-600">{w.bank_name}</td>
-                      <td className="text-gray-600">
-                        <span className="font-mono text-xs">{w.account_number}</span> · {w.account_name}
                       </td>
                       <td className="text-gray-500 whitespace-nowrap">{new Date(w.requested_at).toLocaleDateString("en-NG")}</td>
                       <td className="text-right">
