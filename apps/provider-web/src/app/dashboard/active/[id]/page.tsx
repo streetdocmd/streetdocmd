@@ -26,7 +26,7 @@ export default async function ActiveBookingPage({ params }: { params: { id: stri
   const admin = createAdminSupabase();
   const { data: booking } = await admin
     .from("bookings")
-    .select("id, service_type, status, patient_address, patient_lat, patient_lng, fee, net_payout, notes, patient_id, care_episode_id, family_member_id, patient:users!patient_id(phone, name, dob, allergies)")
+    .select("id, service_type, status, patient_address, patient_lat, patient_lng, fee, net_payout, notes, visit_location, patient_id, care_episode_id, family_member_id, patient:users!patient_id(phone, name, dob, allergies)")
     .eq("id", params.id)
     .eq("provider_id", provider.id)
     .single();
@@ -65,6 +65,7 @@ export default async function ActiveBookingPage({ params }: { params: { id: stri
         providerId={provider.id}
         profession={provider.profession}
         directionsUrl={directionsUrl}
+        atClinic={(booking as any).visit_location === "clinic"}
         seenFor={member ? { name: member.name, bookedBy: holder?.name ?? "the account holder", bookedByPhone: holder?.phone ?? null } : null}
       />
 

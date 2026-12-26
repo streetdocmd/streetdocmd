@@ -9,7 +9,8 @@ export type PaymentMethod = "card" | "bank_transfer" | "ussd" | "subscription_cr
 export type PaymentStatus = "pending" | "successful" | "failed" | "refunded";
 export type ServiceType =
   | "general_consultation" | "wellness_check" | "wound_care" | "elderly_review"
-  | "nursing_care" | "custom_request" | "physiotherapy_assessment" | "physiotherapy_session";
+  | "nursing_care" | "custom_request" | "physiotherapy_assessment" | "physiotherapy_session"
+  | "specialist_consultation";
 export type SubscriptionPlan = "basic" | "standard" | "premium" | "family";
 export type SubscriptionStatus = "active" | "expired" | "cancelled" | "paused";
 export type Profession = "doctor" | "nurse" | "physiotherapist" | "lab_scientist";
@@ -27,6 +28,7 @@ export const SERVICE_LABELS: Record<ServiceType, string> = {
   custom_request: "Custom Request",
   physiotherapy_assessment: "Physiotherapy Assessment",
   physiotherapy_session: "Physiotherapy Session",
+  specialist_consultation: "Specialist Consultation",
 };
 
 // Used to size a booking's slot on the provider calendar and to check for
@@ -41,6 +43,7 @@ export const SERVICE_DURATION_MINUTES: Record<ServiceType, number> = {
   custom_request: 45,
   physiotherapy_assessment: 60,
   physiotherapy_session: 45,
+  specialist_consultation: 45,
 };
 
 export const SERVICE_DESCRIPTIONS: Record<ServiceType, string> = {
@@ -52,6 +55,7 @@ export const SERVICE_DESCRIPTIONS: Record<ServiceType, string> = {
   custom_request: "Describe your specific medical need",
   physiotherapy_assessment: "An initial physiotherapy evaluation to assess your condition and plan treatment",
   physiotherapy_session: "A follow up physiotherapy treatment or rehabilitation session at home",
+  specialist_consultation: "A consultation with a specialist doctor, at their clinic or at home",
 };
 
 export const SERVICE_PROFESSION: Record<ServiceType, Profession> = {
@@ -63,6 +67,7 @@ export const SERVICE_PROFESSION: Record<ServiceType, Profession> = {
   nursing_care: "nurse",
   physiotherapy_assessment: "physiotherapist",
   physiotherapy_session: "physiotherapist",
+  specialist_consultation: "doctor",
 };
 
 export const PROFESSION_LABELS: Record<Profession, string> = {

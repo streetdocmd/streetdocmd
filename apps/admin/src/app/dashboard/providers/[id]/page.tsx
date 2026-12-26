@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import {
   FileText, Phone, Mail, Star, Stethoscope, CalendarDays, IdCard, TriangleAlert,
   ExternalLink, Signature, RefreshCw, BellRing, ScrollText, MessageSquareText,
-  Landmark,
+  Landmark, MapPin,
 } from "lucide-react";
 import { createAdminSupabase } from "@/lib/supabase-server";
 import VerificationActions from "./VerificationActions";
@@ -13,6 +13,7 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import EmptyState from "@/components/ui/EmptyState";
 import ComingSoonBadge from "@/components/ComingSoonBadge";
 import CopyButton from "@/components/ui/CopyButton";
+import ClinicVerifyButton from "./ClinicVerifyButton";
 import { missingProviderDocs, docLabel } from "@/lib/provider-docs";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +75,7 @@ export default async function ProviderDetailPage({ params }: { params: { id: str
       .order("created_at", { ascending: false }),
     supabase
       .from("provider_services")
-      .select("id, name, description, price, duration_minutes, active")
+      .select("id, name, description, price, duration_minutes, active, service_type, visit_mode")
       .eq("provider_id", params.id)
       .order("created_at", { ascending: false }),
   ]);
@@ -346,6 +347,47 @@ export default async function ProviderDetailPage({ params }: { params: { id: str
               <ComingSoonBadge />
             </div>
           </section>
+
+          {/* Specialist consultations and clinic (migration 088) */}
+          {(provider.specialist_field || provider.clinic_address) && (() => {
+            const offer = ((services ?? []) as any[]).find(s => s.service_type === "specialist_consultation" && s.active);
+            const maps = provider.clinic_lat != null && provider.clinic_lng != null
+              ? `https://www.google.com/maps/search/?api=1&query=${provider.clinic_lat},${provider.clinic_lng}`
+              : null;
+            return (
+              <section className="card p-5">
+                <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                  <MapPin size={16} className="text-gray-400" aria-hidden /> Specialist consultations
+                </h2>
+                <dl className="mt-3 space-y-2 text-sm">
+                  <div className="flex justify-between gap-3"><dt className="text-gray-500">Specialty</dt><dd className="font-medium text-gray-900 text-right">{provider.specialist_field || "—"}</dd></div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-gray-500">Sees patients</dt>
+                    <dd className="font-medium text-gray-900 text-right">
+                      {!offer ? "Not taking consultations" : offer.visit_mode === "clinic" ? "At their clinic" : "At the patient's home"}
+                    </dd>
+                  </div>
+                  {offer && <div className="flex justify-between gap-3"><dt className="text-gray-500">Fee</dt><dd className="font-medium text-gray-900">{formatNaira(Number(offer.price))}</dd></div>}
+                </dl>
+                {provider.clinic_address && (
+                  <div className="mt-3 border-t border-gray-100 pt-3 text-sm">
+                    <p className="font-medium text-gray-900">{provider.clinic_name || "Clinic"}</p>
+                    <p className="text-gray-600">{provider.clinic_address}</p>
+                    {maps && <a href={maps} target="_blank" rel="noreferrer" className="text-xs font-medium text-teal-700 hover:underline">Open the pin in Google Maps</a>}
+                    <p className={`mt-2 text-xs font-semibold ${provider.clinic_verified_at ? "text-green-700" : "text-amber-700"}`}>
+                      {provider.clinic_verified_at
+                        ? `Checked ${fmt(provider.clinic_verified_at)}`
+                        : "Not checked yet. Patients can't book clinic consultations until it is."}
+                    </p>
+                    {!provider.clinic_verified_at && (
+                      <p className="mt-1 text-xs text-gray-500">Check the clinic exists at this address (call it, look it up, or visit) and that the pin is in the right place.</p>
+                    )}
+                    <ClinicVerifyButton providerId={provider.id} verified={!!provider.clinic_verified_at} />
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* Bank details, for paying the provider */}
           <section className="card p-5">

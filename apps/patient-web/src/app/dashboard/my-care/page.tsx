@@ -7,6 +7,7 @@ import { CARE_EPISODE_STATUS_LABELS, PROFESSION_LABELS, CARE_TASK_TYPE_LABELS, F
 import type { Profession, ServiceType } from "@/lib/shared";
 import ContinueCareButton from "./ContinueCareButton";
 import JourneyActions from "./JourneyActions";
+import ReferralCard, { type Referral } from "./ReferralCard";
 import { refillItems, REFILL_SOON_DAYS } from "@/lib/refills";
 import { RESULT_STATUSES, statusOf } from "@/lib/investigation-status";
 
@@ -110,6 +111,31 @@ export default async function MyCarePage() {
     admin.from("hospital_referrals").select("id, referred_at, hospital_partners(name)")
       .eq("patient_id", user.id).eq("status", "completed").order("referred_at", { ascending: false }).limit(5),
   ]);
+  // Specialist referrals from visits (migration 088): open ones, and ones already booked
+  const { data: referralRows } = await supabase
+    .from("specialist_referrals")
+    .select("id, specialty, reason, urgency, created_at, status, family_member_id, referrer:providers!specialist_referrals_referring_provider_id_fkey(name), family_members(name)")
+    .eq("patient_id", user.id)
+    .eq("status", "open")
+    .order("created_at", { ascending: false })
+    .limit(10);
+  const referralIds = ((referralRows ?? []) as any[]).map(r => r.id);
+  const { data: referralBookings } = referralIds.length
+    ? await admin.from("bookings")
+        .select("id, status, referral_id, created_at, provider:providers!bookings_provider_id_fkey(name), targeted:providers!bookings_targeted_provider_id_fkey(name)")
+        .in("referral_id", referralIds)
+        .not("status", "in", "(cancelled,provider_declined,pending_payment)")
+        .order("created_at", { ascending: false })
+    : { data: [] as any[] };
+  const referrals: Referral[] = ((referralRows ?? []) as any[]).map(r => {
+    const b = ((referralBookings ?? []) as any[]).find(x => x.referral_id === r.id);
+    return {
+      id: r.id, specialty: r.specialty, reason: r.reason, urgency: r.urgency, created_at: r.created_at,
+      referrer: r.referrer?.name ?? null, forName: r.family_members?.name ?? null,
+      booked: b ? { id: b.id, status: b.status, specialist: b.provider?.name ?? b.targeted?.name ?? null } : null,
+    };
+  });
+
   const ratedKeys = new Set(((rated ?? []) as any[]).map(r => `${r.facility_type}:${r.order_id}`));
   const toRate = [
     ...((medOrders ?? []) as any[]).filter(o => o.status === "delivered")
@@ -183,6 +209,14 @@ export default async function MyCarePage() {
         </span>
         <ChevronRight size={20} className="text-muted" aria-hidden />
       </Link>
+
+      {referrals.length > 0 && (
+        <Section title="Specialist referrals">
+          <Card className="space-y-5">
+            {referrals.map(r => <ReferralCard key={r.id} referral={r} />)}
+          </Card>
+        </Section>
+      )}
 
       {activeEpisode ? (
         <>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Star, Search, Clock, Lock } from "lucide-react";
+import { Star, Search, Clock, Lock, MapPin, Home as HomeIcon } from "lucide-react";
 import { SERVICE_LABELS, SERVICE_PROFESSION, formatNaira } from "@/lib/shared";
 import type { ServiceType } from "@/lib/shared";
 import FamilyMemberPicker from "./FamilyMemberPicker";
@@ -27,7 +27,26 @@ export interface BookableProvider {
   price: number;
   /** Weekly working hours; scheduled visits only fall inside them (null = any time) */
   hours?: WeeklyHours | null;
+  /** Specialists only: where they see patients (migration 088) */
+  visit?: {
+    mode: "home" | "clinic";
+    clinicName?: string | null;
+    clinicAddress?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    /** From the patient's location, when known */
+    distanceKm?: number | null;
+  };
 }
+
+const atClinic = (p: BookableProvider | null | undefined) => p?.visit?.mode === "clinic";
+const visitLabel = (p: BookableProvider) => (atClinic(p) ? "At their clinic" : "Home visit");
+const kmLabel = (km: number | null | undefined) =>
+  km == null ? null : km < 1 ? "under 1 km away" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km away`;
+const mapsLink = (p: BookableProvider) =>
+  p.visit?.lat != null && p.visit?.lng != null
+    ? `https://www.google.com/maps/search/?api=1&query=${p.visit.lat},${p.visit.lng}`
+    : null;
 
 // "followUp" = a follow-up, which goes to the continuing provider without choosing
 type Choice = BookableProvider | "followUp" | null;
@@ -41,7 +60,19 @@ export default function BookProviderClient({
   title,
   subtitle,
   openProviderId,
+  referralId,
+  scheduledOnly = false,
+  backHref = "/dashboard",
+  intro,
 }: {
+  /** Booking from a specialist referral */
+  referralId?: string;
+  /** Specialist consultations are always booked for a time */
+  scheduledOnly?: boolean;
+  /** Where the list's back arrow goes */
+  backHref?: string;
+  /** Shown above the provider list, e.g. the referral */
+  intro?: React.ReactNode;
   /** Open this provider's profile straight away (links from Search) */
   openProviderId?: string;
   /** Page heading, shown above the provider list only */
@@ -74,6 +105,17 @@ export default function BookProviderClient({
   const [scheduleReady, setScheduleReady] = useState(true);
 
   const chosen = choice && choice !== "followUp" ? choice : null;
+  // A clinic visit happens at the specialist's venue, so there's no address to give
+  const clinic = atClinic(chosen);
+  useEffect(() => {
+    if (chosen && atClinic(chosen) && chosen.visit?.lat != null && chosen.visit?.lng != null) {
+      setCoords({ lat: chosen.visit.lat, lng: chosen.visit.lng });
+      setAddress([chosen.visit.clinicName, chosen.visit.clinicAddress].filter(Boolean).join(", "));
+    } else if (chosen) {
+      setCoords(null);
+      setAddress("");
+    }
+  }, [chosen]);
   const serviceLabel = (SERVICE_LABELS as Record<string, string>)[service];
   const busy = useBusySlots(chosen?.id ?? null);
 
@@ -98,6 +140,7 @@ export default function BookProviderClient({
           follow_up_id: followUpId ?? null,
           family_member_id: familyMemberId,
           scheduled_at: scheduledAt,
+          referral_id: referralId ?? null,
         }),
       });
 
@@ -144,8 +187,9 @@ export default function BookProviderClient({
 
     return (
       <div className="mx-auto max-w-2xl">
-        <TopBar title={title} backHref="/dashboard" className="-mx-5 -mt-2 md:mx-0" />
+        <TopBar title={title} backHref={backHref} className="-mx-5 -mt-2 md:mx-0" />
         <p className="mb-3 text-ds-xs text-muted">{subtitle}</p>
+        {intro}
         {description && <p className="mb-3 text-ds-sm italic text-muted">&ldquo;{description}&rdquo;</p>}
 
         {providers.length > 0 && (
@@ -193,6 +237,14 @@ export default function BookProviderClient({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ds-control font-extrabold text-navy">{p.name}</span>
                       {p.specialty && <span className="mt-0.5 block truncate text-[13px] text-muted">{p.specialty}</span>}
+                      {p.visit && (
+                        <span className="mt-0.5 flex items-center gap-1 text-[13px] text-muted">
+                          {atClinic(p) ? <MapPin size={14} className="flex-none text-brand" aria-hidden /> : <HomeIcon size={14} className="flex-none text-brand" aria-hidden />}
+                          <span className="truncate">
+                            {[atClinic(p) ? (p.visit.clinicName || "At their clinic") : "Comes to you", kmLabel(p.visit.distanceKm)].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      )}
                       <span className="mt-1 flex items-center gap-2.5">
                         <Rating provider={p} />
                         {p.total_visits > 0 && <span className="text-ds-sm text-muted">{p.total_visits} visits</span>}
@@ -202,7 +254,7 @@ export default function BookProviderClient({
                         <AvailabilityPill available={p.available} />
                         <span className="text-right text-ds-md font-extrabold text-navy tabular-nums">
                           {formatNaira(p.price)}
-                          <small className="block text-ds-2xs font-semibold text-muted">Home visit</small>
+                          <small className="block text-ds-2xs font-semibold text-muted">{visitLabel(p)}</small>
                         </span>
                       </span>
                     </span>
@@ -264,13 +316,37 @@ export default function BookProviderClient({
             busy={busy}
             hours={chosen?.hours ?? null}
             initialAt={chosen ? presetAt : null}
+            scheduledOnly={scheduledOnly}
             onChange={(v, ready) => { setScheduledAt(v); setScheduleReady(ready); }}
           />
         )}
-        <LocationPicker
-          onReady={(c, a) => { setCoords(c); setAddress(a); }}
-          onReset={() => { setCoords(null); setAddress(""); }}
-        />
+        {clinic && chosen ? (
+          <section>
+            <h3 className="mb-3 text-[17px] font-bold text-navy">Where?</h3>
+            <Card>
+              <div className="flex gap-3">
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-[14px] bg-sky text-brand"><MapPin size={20} aria-hidden /></span>
+                <div className="min-w-0 flex-1">
+                  <b className="block text-ds-control text-ink">{chosen.visit?.clinicName || `${chosen.name}'s clinic`}</b>
+                  {chosen.visit?.clinicAddress && <p className="text-ds-sm text-muted">{chosen.visit.clinicAddress}</p>}
+                  {mapsLink(chosen) && (
+                    <a href={mapsLink(chosen)!} target="_blank" rel="noreferrer" className={cx("mt-1 inline-block text-ds-sm font-bold text-accent", focusRing)}>
+                      Open in Maps
+                    </a>
+                  )}
+                </div>
+              </div>
+              <p className="mt-3 border-t border-line pt-3 text-ds-xs text-muted">
+                You go to the clinic for this consultation. The specialist doesn&apos;t come to you.
+              </p>
+            </Card>
+          </section>
+        ) : (
+          <LocationPicker
+            onReady={(c, a) => { setCoords(c); setAddress(a); }}
+            onReset={() => { setCoords(null); setAddress(""); }}
+          />
+        )}
       </div>
 
       {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
@@ -292,6 +368,10 @@ export default function BookProviderClient({
         <p className="mt-2 text-center text-ds-xs text-muted">
           {!coords
             ? "Add the visit address to continue."
+            : !scheduleReady && scheduledOnly
+              ? "Pick a day and time to continue."
+            : clinic && chosen
+              ? `${chosen.name} will be notified and confirms the appointment. You pay now and go to the clinic at the time you picked.`
             : chosen
               ? `${chosen.name} will be notified and can accept or decline. Payment is due before they set off.`
               : "Your provider will be notified and can accept or decline. Payment is due before they set off."}
@@ -406,6 +486,13 @@ function ProviderProfile({ provider: p, regulator, presetAt, onPick, onBack, onB
         <Avatar name={p.name} src={p.photo_url} size="lg" />
         <h1 className="mt-3 text-[24px] font-extrabold leading-tight tracking-[-0.02em] text-navy">{p.name}</h1>
         {p.specialty && <p className="mt-1 text-ds-sm text-muted">{p.specialty}</p>}
+        {p.visit && (
+          <p className="mt-1 flex items-center gap-1 text-ds-sm text-muted">
+            {atClinic(p) ? <MapPin size={15} className="text-brand" aria-hidden /> : <HomeIcon size={15} className="text-brand" aria-hidden />}
+            {atClinic(p) ? "Sees patients at their clinic" : "Comes to you at home"}
+            {kmLabel(p.visit.distanceKm) ? ` · ${kmLabel(p.visit.distanceKm)}` : ""}
+          </p>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-3">
           <VerifiedBadge>{regulator} verified</VerifiedBadge>
           <Rating provider={p} />
@@ -436,8 +523,24 @@ function ProviderProfile({ provider: p, regulator, presetAt, onPick, onBack, onB
         <ProviderSchedule providerId={p.id} hours={p.hours ?? null} onPick={onPick} />
       </section>
 
+      {atClinic(p) && (
+        <section className="mt-[26px]">
+          <h2 className="mb-3 text-[17px] font-bold text-navy">Clinic</h2>
+          <Card>
+            <b className="block text-ds-control text-ink">{p.visit?.clinicName || `${p.name}'s clinic`}</b>
+            {p.visit?.clinicAddress && <p className="text-ds-sm text-muted">{p.visit.clinicAddress}</p>}
+            {mapsLink(p) && (
+              <a href={mapsLink(p)!} target="_blank" rel="noreferrer" className={cx("mt-1 inline-block text-ds-sm font-bold text-accent", focusRing)}>
+                Open in Maps
+              </a>
+            )}
+            <p className="mt-2 text-ds-xs text-muted">Venue checked by StreetdocMD.</p>
+          </Card>
+        </section>
+      )}
+
       <section className="mt-[26px]">
-        <h2 className="mb-3 text-[17px] font-bold text-navy">Home visit fee</h2>
+        <h2 className="mb-3 text-[17px] font-bold text-navy">{atClinic(p) ? "Consultation fee" : "Home visit fee"}</h2>
         <Card>
           <div className="flex items-center justify-between py-2.5 text-ds-sm font-extrabold">
             <span className="text-ink">Total</span>
@@ -456,13 +559,13 @@ function ProviderProfile({ provider: p, regulator, presetAt, onPick, onBack, onB
       {/* Sticky price bar, sitting above the mobile tab bar */}
       <div className="sticky bottom-[76px] z-20 mt-6 flex items-center gap-3.5 rounded-ds-lg border border-line bg-surface/95 p-3.5 shadow-ds backdrop-blur md:bottom-4">
         <div>
-          <small className="block text-ds-2xs font-bold text-muted">Home visit</small>
+          <small className="block text-ds-2xs font-bold text-muted">{visitLabel(p)}</small>
           <b className="text-[20px] tracking-[-0.01em] text-navy tabular-nums">{formatNaira(p.price)}</b>
         </div>
         <Button className="flex-1" onClick={onBook}>
           {presetAt
             ? `Book ${new Date(presetAt).toLocaleDateString("en-NG", { weekday: "short" })}, ${new Date(presetAt).toLocaleTimeString("en-NG", { hour: "numeric", hour12: true }).toLowerCase()}`
-            : "Book visit"}
+            : atClinic(p) ? "Book consultation" : "Book visit"}
         </Button>
       </div>
     </div>

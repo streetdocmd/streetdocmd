@@ -41,6 +41,8 @@ export default function PreferredProviderClient({ retargetBookingId, initialCode
       const res = await fetch(`/api/providers/by-code?code=${encodeURIComponent(code.trim())}`);
       const json = await res.json();
       if (!res.ok) { setError(json.error ?? "Provider not found"); setLooking(false); return; }
+      // Specialists are booked for a consultation on the specialist page
+      if (json.specialistHref && !retargetBookingId) { router.push(json.specialistHref); return; }
       setProvider(json);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");

@@ -2,7 +2,7 @@ import Link from "next/link";
 import HeroPortrait from "./HeroPortrait";
 import {
   Bandage, CalendarClock, ChevronRight, FileText, FlaskConical, HeartHandshake, House, KeyRound, PenLine, Pill,
-  Search, ShieldCheck, Star, Stethoscope, Activity, Syringe, Truck, Video, type LucideIcon,
+  Search, ShieldCheck, Star, Stethoscope, BriefcaseMedical, Activity, Syringe, Truck, Video, type LucideIcon,
 } from "lucide-react";
 import { SERVICE_LABELS, BOOKING_STATUS_LABELS } from "@/lib/shared";
 import type { ServiceType } from "@/lib/shared";
@@ -51,7 +51,8 @@ interface Tile {
 // Same services and routes as before, in the design's order and words.
 // physiotherapy_session is never a front door option (only a follow up), so it isn't here.
 const TILES: Tile[] = [
-  { href: "/dashboard/book/general_consultation", title: "General consultation", text: "A doctor visits to assess and advise", icon: Stethoscope, tint: "bg-tint-blue", tone: "dark:bg-blue-500/15 dark:text-blue-300" },
+  { href: "/dashboard/book/general_consultation", title: "General consultation", text: "Not sure what's wrong? A doctor visits to assess", icon: Stethoscope, tint: "bg-tint-blue", tone: "dark:bg-blue-500/15 dark:text-blue-300" },
+  { href: "/dashboard/book/specialist", title: "See a specialist", text: "Paediatricians and other consultants", icon: BriefcaseMedical, tint: "bg-tint-sky", tone: "dark:bg-sky-500/15 dark:text-sky-300" },
   { href: "/dashboard/book/lab-investigations", title: "Wellness and labs", text: "Tests with sample collected at home", icon: FlaskConical, tint: "bg-tint-mint", tone: "dark:bg-teal-500/15 dark:text-teal-300" },
   { href: "/dashboard/book/wound_care", title: "Wound care", text: "Dressings and monitoring by a nurse", icon: Bandage, tint: "bg-tint-rose", tone: "dark:bg-rose-500/15 dark:text-rose-300" },
   { href: "/dashboard/book/elderly_review", title: "Elderly review", text: "Regular checks for ageing parents", icon: HeartHandshake, tint: "bg-tint-amber", tone: "dark:bg-amber-500/15 dark:text-amber-300" },

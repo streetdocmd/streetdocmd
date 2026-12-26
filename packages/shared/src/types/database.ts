@@ -131,7 +131,8 @@ export type ServiceType =
   | "nursing_care"
   | "custom_request"
   | "physiotherapy_assessment"
-  | "physiotherapy_session";
+  | "physiotherapy_session"
+  | "specialist_consultation";
 
 export type SubscriptionPlan = "basic" | "standard" | "premium" | "family";
 

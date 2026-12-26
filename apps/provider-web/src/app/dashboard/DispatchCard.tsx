@@ -21,6 +21,9 @@ interface DispatchRequest {
     notes: string | null;
     patient_lat?: number | null;
     patient_lng?: number | null;
+    scheduled_at?: string | null;
+    /** "clinic" when the patient comes to the specialist (migration 088) */
+    visit_location?: string | null;
     /** First name and age only until accepted; allergies because they affect safe care */
     patient?: { first_name: string; age: number | null; allergies: string[] } | null;
     /** Set when booked for someone else: "Booked by Ade for their mother" */
@@ -104,7 +107,14 @@ export default function DispatchCard({ request }: { request: DispatchRequest }) 
         <Avatar name={booking.patient?.first_name ?? "Patient"} size="sm" />
         <div className="min-w-0 flex-1">
           <b className="block text-ds-control text-ink">{serviceLabel}</b>
-          <span className="block truncate text-ds-sm text-muted">{who} · {area(booking.patient_address)}</span>
+          <span className="block truncate text-ds-sm text-muted">
+            {who} · {booking.visit_location === "clinic" ? "Comes to your clinic" : area(booking.patient_address)}
+          </span>
+          {booking.scheduled_at && (
+            <span className="block truncate text-ds-xs font-bold text-navy">
+              {new Date(booking.scheduled_at).toLocaleString("en-NG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" })}
+            </span>
+          )}
           {booking.booked_by && <span className="block truncate text-ds-xs font-bold text-teal-deep">{booking.booked_by}</span>}
         </div>
       </div>
@@ -117,7 +127,7 @@ export default function DispatchCard({ request }: { request: DispatchRequest }) 
         <div className="rounded-[14px] bg-page px-3 py-2.5">
           <small className="block text-ds-2xs font-bold uppercase tracking-[0.05em] text-muted">Distance</small>
           <b className="text-ds-control text-navy tabular-nums">
-            {request.distance_km != null ? `${request.distance_km.toFixed(1)} km` : "Nearby"}
+            {booking.visit_location === "clinic" ? "At your clinic" : request.distance_km != null ? `${request.distance_km.toFixed(1)} km` : "Nearby"}
           </b>
         </div>
         <div className="col-span-2 rounded-[14px] bg-page px-3 py-2.5">

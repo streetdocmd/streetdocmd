@@ -19,5 +19,29 @@ export async function GET(req: NextRequest) {
 
   if (!provider) return NextResponse.json({ error: "No provider found with that code" }, { status: 404 });
 
-  return NextResponse.json(provider);
+  // A specialist taking consultations is booked on the specialist page (migration 088),
+  // where the patient sees their clinic or home visit and picks a time
+  const { data: extra } = await admin
+    .from("providers")
+    .select("specialist_field, clinic_verified_at")
+    .eq("id", provider.id)
+    .maybeSingle();
+  const field = String(extra?.specialist_field ?? "").trim();
+  let specialistHref: string | null = null;
+  if (field) {
+    const { data: offer } = await admin
+      .from("provider_services")
+      .select("visit_mode, price")
+      .eq("provider_id", provider.id)
+      .eq("service_type", "specialist_consultation")
+      .eq("active", true)
+      .maybeSingle();
+    const bookable = offer && Number(offer.price) > 0
+      && (offer.visit_mode === "home" || (offer.visit_mode === "clinic" && !!extra?.clinic_verified_at));
+    if (bookable) {
+      specialistHref = `/dashboard/book/specialist?specialty=${encodeURIComponent(field)}&provider=${provider.id}`;
+    }
+  }
+
+  return NextResponse.json({ ...provider, specialistHref });
 }

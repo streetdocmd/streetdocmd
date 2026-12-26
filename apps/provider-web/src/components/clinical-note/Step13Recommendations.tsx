@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase";
 import { statusOf } from "@/lib/investigation-status";
 import DrugSearch, { type Medicine } from "./DrugSearch";
+import SpecialistReferral from "./SpecialistReferral";
 
 const supabase = createClient();
 
@@ -529,6 +530,11 @@ export default function Step13Recommendations({
             </>
           )}
         </div>
+      )}
+
+      {/* Specialist referral (doctors only) */}
+      {serviceType !== "nursing_care" && serviceType !== "wound_care" && !String(serviceType ?? "").startsWith("physiotherapy") && (
+        <SpecialistReferral bookingId={bookingId} />
       )}
 
       {/* Referral */}

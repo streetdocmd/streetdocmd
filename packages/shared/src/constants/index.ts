@@ -9,6 +9,7 @@ export const SERVICE_LABELS: Record<ServiceType, string> = {
   custom_request: "Custom Request",
   physiotherapy_assessment: "Physiotherapy Assessment",
   physiotherapy_session: "Physiotherapy Session",
+  specialist_consultation: "Specialist Consultation",
 };
 
 // Used to size a booking's slot on the provider calendar and to check for
@@ -23,6 +24,7 @@ export const SERVICE_DURATION_MINUTES: Record<ServiceType, number> = {
   custom_request: 45,
   physiotherapy_assessment: 60,
   physiotherapy_session: 45,
+  specialist_consultation: 45,
 };
 
 export const SERVICE_DESCRIPTIONS: Record<ServiceType, string> = {
@@ -34,6 +36,7 @@ export const SERVICE_DESCRIPTIONS: Record<ServiceType, string> = {
   custom_request: "Describe your specific medical need",
   physiotherapy_assessment: "An initial physiotherapy evaluation to assess your condition and plan treatment",
   physiotherapy_session: "A follow-up physiotherapy treatment or rehabilitation session at home",
+  specialist_consultation: "A consultation with a specialist doctor, at their clinic or at home",
 };
 
 // Which profession fulfils each bookable service — used to route dispatch
@@ -48,6 +51,7 @@ export const SERVICE_PROFESSION: Record<ServiceType, Profession> = {
   nursing_care: "nurse",
   physiotherapy_assessment: "physiotherapist",
   physiotherapy_session: "physiotherapist",
+  specialist_consultation: "doctor",
 };
 
 // Service created when a doctor requests a nurse follow-up after an

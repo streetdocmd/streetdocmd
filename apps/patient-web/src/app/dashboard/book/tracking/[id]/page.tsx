@@ -34,17 +34,32 @@ export default async function TrackingPage({ params }: { params: { id: string } 
   const isScheduled = booking.status === "accepted" && !!booking.scheduled_at && new Date(booking.scheduled_at) > new Date();
   const fmt = (o: Intl.DateTimeFormatOptions) =>
     booking.scheduled_at ? new Date(booking.scheduled_at).toLocaleString("en-NG", { ...o, timeZone: "Africa/Lagos" }) : "";
-  const timeline = [
-    { label: "Accepted", text: provider ? `${provider.name} confirmed your visit` : "A provider confirmed your visit" },
-    { label: "On the way", text: "Heading to your door" },
-    { label: "Arrived", text: "At your door" },
-    { label: "In progress", text: "Visit underway" },
-    { label: "Completed", text: "Notes and prescriptions sent to you" },
-  ];
+  // Clinic consultations (migration 088): the patient goes to the specialist,
+  // so there's no live tracking and no "on the way" step
+  const atClinic = booking.visit_location === "clinic";
+  const clinicMaps = atClinic && booking.patient_lat != null && booking.patient_lng != null
+    ? `https://www.google.com/maps/search/?api=1&query=${booking.patient_lat},${booking.patient_lng}`
+    : null;
+  const timeline = atClinic
+    ? [
+        { label: "Accepted", text: provider ? `${provider.name} confirmed your appointment` : "The specialist confirmed your appointment" },
+        { label: "Checked in", text: "You've arrived at the clinic" },
+        { label: "In progress", text: "Consultation underway" },
+        { label: "Completed", text: "Notes and prescriptions sent to you" },
+      ]
+    : [
+        { label: "Accepted", text: provider ? `${provider.name} confirmed your visit` : "A provider confirmed your visit" },
+        { label: "On the way", text: "Heading to your door" },
+        { label: "Arrived", text: "At your door" },
+        { label: "In progress", text: "Visit underway" },
+        { label: "Completed", text: "Notes and prescriptions sent to you" },
+      ];
+  // Clinic steps skip "on the way": accepted 1, arrived 2, in progress 3, completed 4
+  const stepNow = atClinic && currentStep >= 3 ? currentStep - 1 : currentStep;
 
   return (
     <div className="mx-auto max-w-2xl">
-      <TopBar title={isScheduled ? "Scheduled visit" : "Your visit"} backHref="/dashboard/bookings" className="-mx-5 -mt-2 md:mx-0" />
+      <TopBar title={atClinic ? "Your appointment" : isScheduled ? "Scheduled visit" : "Your visit"} backHref="/dashboard/bookings" className="-mx-5 -mt-2 md:mx-0" />
 
       {booking.status === "cancelled" ? (
         <Notice tone="danger" title="This visit was cancelled." className="mb-4" />
@@ -55,7 +70,7 @@ export default async function TrackingPage({ params }: { params: { id: string } 
       ) : null}
 
       {/* Live map + distance/ETA, shown while the provider is on the way */}
-      {provider && !isScheduled && ["accepted", "en_route", "arrived"].includes(booking.status) && (
+      {provider && !isScheduled && !atClinic && ["accepted", "en_route", "arrived"].includes(booking.status) && (
         <div className="mb-4">
           <TrackingClient
             bookingId={params.id}
@@ -89,9 +104,18 @@ export default async function TrackingPage({ params }: { params: { id: string } 
               </a>
             )}
           </div>
+          {atClinic && (
+            <div className="mt-3 rounded-ds bg-sky p-3 text-ds-sm text-navy">
+              <b className="block">At the specialist&apos;s clinic</b>
+              <span>{booking.patient_address}</span>
+              {clinicMaps && (
+                <a href={clinicMaps} target="_blank" rel="noreferrer" className="mt-1 block font-bold text-accent">Get directions</a>
+              )}
+            </div>
+          )}
           {isScheduled && (
             <dl className="mt-3">
-              {[["Date", fmt({ weekday: "short", day: "numeric", month: "short" })], ["Time", fmt({ hour: "numeric", minute: "2-digit", hour12: true })], ["Where", booking.patient_address]]
+              {[["Date", fmt({ weekday: "short", day: "numeric", month: "short" })], ["Time", fmt({ hour: "numeric", minute: "2-digit", hour12: true })], ["Where", atClinic ? null : booking.patient_address]]
                 .filter(([, v]) => v)
                 .map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-4 border-b border-line py-2.5 text-ds-sm last:border-b-0">
@@ -112,7 +136,7 @@ export default async function TrackingPage({ params }: { params: { id: string } 
             {timeline.map(({ label, text }, i) => {
               const step = i + 1;
               // currentStep: 1 accepted ... 5 completed. A reached status is done; the next one is current.
-              const state = currentStep >= step ? "done" : currentStep + 1 === step ? "now" : "todo";
+              const state = stepNow >= step ? "done" : stepNow + 1 === step ? "now" : "todo";
               return (
                 <li key={label} className="relative flex gap-3.5 pb-5 last:pb-0">
                   {i < timeline.length - 1 && (

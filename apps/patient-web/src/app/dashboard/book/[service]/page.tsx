@@ -60,6 +60,8 @@ export default async function SelectProviderPage({
 }) {
   const service = params.service as ServiceType;
   if (!SERVICE_LABELS[service]) redirect("/dashboard");
+  // Specialists are chosen by specialty on their own page
+  if (service === "specialist_consultation") redirect("/dashboard/book/specialist");
 
   // A follow-up continues with the same provider, so there's nobody to choose
   const isFollowUp = !!searchParams.follow_up_id;

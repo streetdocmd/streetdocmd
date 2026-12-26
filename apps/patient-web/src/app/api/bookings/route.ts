@@ -50,8 +50,8 @@ export async function POST(req: NextRequest) {
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await req.json();
-    const { patient_lat, patient_lng, patient_address, notes, care_episode_id, follow_up_id, family_member_id, wellness_package_id, targeted_provider_id, scheduled_at } = body;
-    let { service_type } = body;
+    const { care_episode_id, follow_up_id, wellness_package_id, targeted_provider_id, scheduled_at, referral_id } = body;
+    let { service_type, patient_lat, patient_lng, patient_address, notes, family_member_id } = body;
 
     if (patient_lat == null || patient_lng == null || !patient_address) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -69,6 +69,27 @@ export async function POST(req: NextRequest) {
     }
 
     const admin = createAdminSupabase();
+
+    // Booking from a specialist referral (migration 088): only the patient's own open
+    // referral. The visit joins the referring doctor's care journey and is for the
+    // same person the referral was for.
+    let referral: { id: string; care_episode_id: string | null; family_member_id: string | null; specialty: string; reason: string; referrer: string | null } | null = null;
+    if (referral_id) {
+      const { data: r } = await admin
+        .from("specialist_referrals")
+        .select("id, care_episode_id, family_member_id, specialty, reason, status, referrer:providers!specialist_referrals_referring_provider_id_fkey(name)")
+        .eq("id", referral_id)
+        .eq("patient_id", user.id)
+        .maybeSingle();
+      if (!r || r.status !== "open") {
+        return NextResponse.json({ error: "That referral is no longer open." }, { status: 400 });
+      }
+      referral = {
+        id: r.id, care_episode_id: r.care_episode_id, family_member_id: r.family_member_id,
+        specialty: r.specialty, reason: r.reason, referrer: (r as any).referrer?.name ?? null,
+      };
+      if (referral.family_member_id) family_member_id = referral.family_member_id;
+    }
 
     // Optional "request care for someone else" — only accepted if the
     // family member actually belongs to this patient's own account.
@@ -104,6 +125,7 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
       careEpisodeId = episode?.id ?? null;
     }
+    if (!careEpisodeId && referral?.care_episode_id) careEpisodeId = referral.care_episode_id;
 
     // Booking a specific pending follow-up ("Continue your care with Dr.
     // X" / "Book follow-up") — resolves the service type, episode, and
@@ -143,13 +165,15 @@ export async function POST(req: NextRequest) {
     // derived from that provider's actual profession, never trusted from
     // the client, same as the follow_up_id path above.
     let resolvedTargetedProviderId: string | null = null;
+    let targetedProvider: any = null;
     if (targeted_provider_id && !isFollowUp) {
-      const { data: targetedProvider } = await admin
+      const { data: found } = await admin
         .from("providers")
-        .select("id, profession")
+        .select("id, profession, specialist_field, clinic_name, clinic_address, clinic_lat, clinic_lng, clinic_verified_at")
         .eq("id", targeted_provider_id)
         .eq("verification_status", "verified")
         .maybeSingle();
+      targetedProvider = found;
       if (!targetedProvider) {
         return NextResponse.json({ error: "That provider is no longer available" }, { status: 400 });
       }
@@ -165,6 +189,41 @@ export async function POST(req: NextRequest) {
 
     if (!service_type || !SERVICE_LABELS[service_type as ServiceType]) {
       return NextResponse.json({ error: "Invalid service type" }, { status: 400 });
+    }
+
+    // Specialist consultations (migration 088): a chosen specialist, a booked time,
+    // and the visit happens wherever that specialist sees patients
+    let visitLocation: "home" | "clinic" = "home";
+    if (service_type === "specialist_consultation") {
+      if (!targetedProvider || !String(targetedProvider.specialist_field ?? "").trim()) {
+        return NextResponse.json({ error: "Please choose a specialist for this consultation." }, { status: 400 });
+      }
+      if (!resolvedScheduledAt) {
+        return NextResponse.json({ error: "Pick a date and time for the consultation." }, { status: 400 });
+      }
+      const { data: offer } = await admin
+        .from("provider_services")
+        .select("visit_mode")
+        .eq("provider_id", targetedProvider.id)
+        .eq("service_type", "specialist_consultation")
+        .eq("active", true)
+        .maybeSingle();
+      if (offer?.visit_mode === "clinic") {
+        if (!targetedProvider.clinic_verified_at || targetedProvider.clinic_lat == null || targetedProvider.clinic_lng == null) {
+          return NextResponse.json({ error: "This specialist's clinic isn't ready for bookings yet. Please choose another specialist." }, { status: 400 });
+        }
+        visitLocation = "clinic";
+        patient_lat = targetedProvider.clinic_lat;
+        patient_lng = targetedProvider.clinic_lng;
+        patient_address = [targetedProvider.clinic_name, targetedProvider.clinic_address].filter(Boolean).join(", ");
+      } else if (offer?.visit_mode !== "home") {
+        return NextResponse.json({ error: "This specialist isn't taking consultations right now. Please choose another specialist." }, { status: 400 });
+      }
+    }
+
+    if (referral) {
+      const intro = `Referred${referral.referrer ? ` by ${referral.referrer}` : ""} to ${referral.specialty}: ${referral.reason}`;
+      notes = notes ? `${intro}\n\n${notes}` : intro;
     }
 
     // A chosen provider (or the continuing provider on a follow-up) charges their own
@@ -235,6 +294,8 @@ export async function POST(req: NextRequest) {
       patient_lng,
       patient_address,
       notes: notes ?? null,
+      visit_location: visitLocation,
+      referral_id: referral?.id ?? null,
       fee,
       commission,
       net_payout: fee - commission,

@@ -19,7 +19,10 @@ export default function SchedulePicker({
   busy = [],
   hours = null,
   initialAt = null,
+  scheduledOnly = false,
 }: {
+  /** No "Now" option: a time must be picked (specialist consultations) */
+  scheduledOnly?: boolean;
   /** The chosen provider's weekly hours; other times are disabled */
   hours?: WeeklyHours | null;
   // scheduledAt is null for ASAP; ready is false only when "Schedule"
@@ -46,13 +49,14 @@ export default function SchedulePicker({
     return i >= 0 && HOURS.includes(t.getHours()) ? { dayIndex: i, hour: t.getHours() } : null;
   }, [initialAt, days]);
 
-  const [mode, setMode] = useState<"asap" | "scheduled">(initial ? "scheduled" : "asap");
+  const [mode, setMode] = useState<"asap" | "scheduled">(initial || scheduledOnly ? "scheduled" : "asap");
   const [dayIndex, setDayIndex] = useState(initial?.dayIndex ?? 0);
   const [hour, setHour] = useState<number | null>(initial?.hour ?? null);
 
   // A time picked on the calendar counts as chosen
   useEffect(() => {
     if (initial) onChange(slotStart(days[initial.dayIndex], initial.hour).toISOString(), true);
+    else if (scheduledOnly) onChange(null, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -89,12 +93,16 @@ export default function SchedulePicker({
   return (
     <section>
       <h3 className="mb-3 text-[17px] font-bold text-navy">When?</h3>
-      <SegmentedControl
-        label="When"
-        value={mode}
-        onChange={selectMode}
-        options={[{ value: "asap", label: "Now" }, { value: "scheduled", label: "Schedule" }]}
-      />
+      {scheduledOnly ? (
+        <p className="-mt-1.5 text-ds-xs text-muted">Pick a day and time for the consultation.</p>
+      ) : (
+        <SegmentedControl
+          label="When"
+          value={mode}
+          onChange={selectMode}
+          options={[{ value: "asap", label: "Now" }, { value: "scheduled", label: "Schedule" }]}
+        />
+      )}
 
       {mode === "scheduled" ? (
         <>

@@ -32,6 +32,15 @@ const STATUS_FIELD: Partial<Record<BookingStatus, string>> = {
   completed: "completed_at",
 };
 
+// A clinic consultation (migration 088): the patient comes to the specialist,
+// so there's no "on the way" step
+const CLINIC_STAGES: { status: BookingStatus; label: string; action: string }[] = [
+  { status: "accepted",    label: "Confirmed",       action: "Patient has arrived" },
+  { status: "arrived",     label: "Patient arrived", action: "Start visit notes" },
+  { status: "in_progress", label: "Consultation",    action: "Continue visit notes" },
+  { status: "completed",   label: "Complete",        action: "" },
+];
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function ActiveBookingClient({
@@ -41,7 +50,10 @@ export default function ActiveBookingClient({
   profession,
   directionsUrl,
   seenFor,
+  atClinic = false,
 }: {
+  /** The patient comes to the specialist's clinic */
+  atClinic?: boolean;
   bookingId: string;
   currentStatus: BookingStatus;
   patientPhone: string;
@@ -102,9 +114,10 @@ export default function ActiveBookingClient({
     if (await confirmPatient()) router.push(encounterHref);
   }
 
-  const stageIndex = STAGES.findIndex(s => s.status === status);
-  const stage      = STAGES[stageIndex];
-  const nextStatus = NEXT_STATUS[status];
+  const stages     = atClinic ? CLINIC_STAGES : STAGES;
+  const stageIndex = Math.max(0, stages.findIndex(s => s.status === status));
+  const stage      = stages[stageIndex];
+  const nextStatus = atClinic && (status === "accepted" || status === "en_route") ? "arrived" : NEXT_STATUS[status];
 
   // ─── Advance (non-completion status transitions) ──────────────────────────
   // "arrived" hands off to the clinical note wizard, which is what actually
@@ -134,19 +147,21 @@ export default function ActiveBookingClient({
       {/* Step bar */}
       <div className="-mt-1">
         <div className="flex gap-1.5" aria-hidden>
-          {STAGES.map((s, i) => (
+          {stages.map((s, i) => (
             <span key={s.status} className={`h-[5px] flex-1 rounded ${i <= stageIndex ? "bg-teal-deep" : "bg-line"}`} />
           ))}
         </div>
         <div className="mt-2 flex items-center justify-between">
-          <span className="text-ds-sm text-muted">Step {stageIndex + 1} of {STAGES.length}</span>
+          <span className="text-ds-sm text-muted">Step {stageIndex + 1} of {stages.length}</span>
           <b className="text-ds-sm text-navy">{stage.label}</b>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
         <Button variant="secondary" href={`tel:${patientPhone}`}><Phone size={18} aria-hidden /> Call</Button>
-        {directionsUrl
+        {atClinic
+          ? <Button variant="secondary" disabled><Navigation size={18} aria-hidden /> At your clinic</Button>
+          : directionsUrl
           ? <Button variant="secondary" href={directionsUrl} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden /> Directions</Button>
           : <Button variant="secondary" disabled><Navigation size={18} aria-hidden /> Directions</Button>}
       </div>

@@ -155,7 +155,7 @@ export default async function BookingDetailPage({ params }: { params: { id: stri
 
         <Section title="Visit">
           <dl className="grid gap-3">
-            <Field label="Address">
+            <Field label={b.visit_location === "clinic" ? "At the specialist's clinic" : "Address"}>
               {b.patient_address}
               {b.patient_lat != null && b.patient_lng != null && (
                 <a href={`https://www.google.com/maps?q=${b.patient_lat},${b.patient_lng}`} target="_blank" rel="noopener noreferrer"

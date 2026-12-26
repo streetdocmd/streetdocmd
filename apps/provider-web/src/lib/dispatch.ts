@@ -19,7 +19,7 @@ function ageFrom(dob: string | null) {
 export async function loadOpenOffers(admin: Admin, provider: { id: string; lat: number | null; lng: number | null }) {
   const { data } = await admin
     .from("dispatch_queue")
-    .select("id, booking_id, sent_at, expires_at, bookings(service_type, patient_address, fee, net_payout, notes, patient_lat, patient_lng, patient_id, family_member_id, scheduled_at)")
+    .select("id, booking_id, sent_at, expires_at, bookings(service_type, patient_address, fee, net_payout, notes, patient_lat, patient_lng, patient_id, family_member_id, scheduled_at, visit_location)")
     .eq("provider_id", provider.id)
     .is("response", null)
     .gt("expires_at", new Date().toISOString())
